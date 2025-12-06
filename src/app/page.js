@@ -33,6 +33,7 @@ export default function RouteEyePage() {
 
   const originTimeoutRef = useRef(null);
   const destTimeoutRef = useRef(null);
+  const destInputRef = useRef(null);
 
   /* - - - - - - - - - - - - - - - - */
 
@@ -58,6 +59,12 @@ export default function RouteEyePage() {
       const fallback = { lat: 12.9716, lon: 77.5946, label: 'Bangalore City Center' };
       setOrigin(fallback);
       setOriginQuery('Bangalore City Center');
+    }
+
+
+    // Auto-focus Destination input on entry for faster flow
+    if (destInputRef.current) {
+      destInputRef.current.focus();
     }
   }, []);
 
@@ -181,20 +188,37 @@ export default function RouteEyePage() {
   };
 
   const handleDestKeyDown = (e) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setDestSelectedIndex(prev => Math.min(prev + 1, destSuggestions.length - 1));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setDestSelectedIndex(prev => Math.max(prev - 1, 0));
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (destSuggestions.length > 0) {
+    if (showDestDropdown && destSuggestions.length > 0) {
+      // Dropdown Navigation
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setDestSelectedIndex(prev => Math.min(prev + 1, destSuggestions.length - 1));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setDestSelectedIndex(prev => Math.max(prev - 1, 0));
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
         const idx = destSelectedIndex >= 0 ? destSelectedIndex : 0;
         selectDestination(destSuggestions[idx]);
+      } else if (e.key === 'Escape') {
+        setShowDestDropdown(false);
       }
-    } else if (e.key === 'Escape') {
-      setShowDestDropdown(false);
+    } else if (routes.length > 0) {
+      // Route List Navigation (when dropdown is closed)
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const currentIdx = routes.findIndex(r => r.index === selectedRoute?.index);
+        const nextIdx = currentIdx === -1 ? 0 : (currentIdx + 1) % routes.length;
+        setSelectedRoute(routes[nextIdx]);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const currentIdx = routes.findIndex(r => r.index === selectedRoute?.index);
+        const prevIdx = currentIdx === -1 ? 0 : (currentIdx - 1 + routes.length) % routes.length;
+        setSelectedRoute(routes[prevIdx]);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (selectedRoute) openCameraGroup();
+      }
     }
   };
 
@@ -419,6 +443,7 @@ export default function RouteEyePage() {
               <div className="relative">
                 <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-red-600" />
                 <Input
+                  ref={destInputRef}
                   type="text"
                   placeholder="Enter destination..."
                   value={destQuery}
