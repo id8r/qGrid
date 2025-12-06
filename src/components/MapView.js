@@ -87,12 +87,16 @@ export default function MapView({
 
   /* - - - - - - - - - - - - - - - - */
 
+  // Update origin marker
   useEffect(() => {
-    if (!map.current || !origin || !mapLoaded) return;
+    if (!map.current || !mapLoaded) return;
 
     if (markers.current.origin) {
       markers.current.origin.remove();
+      markers.current.origin = null;
     }
+
+    if (!origin) return; // If origin cleared, just remove marker and return
 
     const el = document.createElement('div');
     el.className = 'w-10 h-10 bg-green-500 rounded-full border-4 border-white shadow-xl flex items-center justify-center';
@@ -155,14 +159,8 @@ export default function MapView({
       return route.legs[0].summary ? `via ${route.legs[0].summary}` : 'Optimized Route';
     }
 
-    // Pick top road
-    const primaryRoad = sortedRoads[0][0];
-
-    // Optional: Pick secondary road if route is long and it's significant
-    if (sortedRoads.length > 1 && sortedRoads[1][1] > (sortedRoads[0][1] * 0.4)) {
-      return `via ${primaryRoad}, ${sortedRoads[1][0]}`;
-    }
-
+    // Pick top road and keep it short
+    const primaryRoad = sortedRoads[0][0].split(',')[0]; // "Bellary Road, Flyover" -> "Bellary Road"
     return `via ${primaryRoad}`;
   };
 
@@ -189,10 +187,12 @@ export default function MapView({
 
         let cameras = getCamerasNearRoute(cameraData, coords, 120);
 
-        // Fill with generated cameras if too few, but keep density realistic
-        if (cameras.length < 5) {
+        // Fill with generated cameras based on distance (approx 1 per 1.5km), min 5, max 15
+        const targetCount = Math.max(5, Math.min(15, Math.ceil(route.distance / 1000 / 1.5)));
+
+        if (cameras.length < targetCount) {
           // Pass route name for realistic labels
-          const generated = generateCamerasAlongRoute(coords, cameraData, 5 - cameras.length, realName);
+          const generated = generateCamerasAlongRoute(coords, cameraData, targetCount - cameras.length, realName);
 
           cameras = [...cameras, ...generated]
             .filter((cam, index, self) =>
@@ -200,7 +200,9 @@ export default function MapView({
             )
             .map((cam, i) => ({
               ...cam,
-              id: `${cam.id}_${idx}_${i}` // Ensure unique key
+              id: `${cam.id}_${idx}_${i}`, // Ensure unique key
+              // Only fake the distance if it's 0 (generated) or missing. Preserve real math for matched cameras.
+              distance: cam.distance > 0 ? cam.distance : Math.floor(Math.random() * 15) + 5
             }));
         }
 

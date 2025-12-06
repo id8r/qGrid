@@ -255,11 +255,11 @@ function CameraTile({ camera, onRemove }) {
   return (
     <div
       ref={containerRef}
-      className="bg-slate-800 rounded-lg overflow-hidden border border-slate-700 group"
+      className="bg-slate-800 rounded-lg overflow-hidden border border-slate-700 group flex flex-col shadow-lg"
       onDoubleClick={handleDoubleClick}
     >
-      {/* Video */}
-      <div className="relative aspect-video bg-slate-900 cursor-pointer">
+      {/* Video - Fixed height to ensure uniform grid */}
+      <div className="relative w-full h-56 bg-slate-900 cursor-pointer">
         {loading && !error && (
           <div className="absolute inset-0 flex items-center justify-center">
             <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
@@ -294,66 +294,83 @@ function CameraTile({ camera, onRemove }) {
           />
         )}
 
-        {/* Hover Controls */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-          <div className="absolute bottom-0 left-0 right-0 p-3 flex items-center justify-between pointer-events-auto">
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={handleFullscreen}
-                className="bg-slate-800/90 hover:bg-slate-700 text-white border-0"
-              >
-                <Maximize2 className="w-4 h-4" />
-              </Button>
-
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={toggleMute}
-                className="bg-slate-800/90 hover:bg-slate-700 text-white border-0"
-              >
-                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </Button>
-
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={handleRefresh}
-                className="bg-slate-800/90 hover:bg-slate-700 text-white border-0"
-              >
-                <RefreshCw className="w-4 h-4" />
-              </Button>
+        {/* Status Indicator Overlay (Always visible) */}
+        {!loading && !error && (
+          <div className="absolute top-2 right-2 flex gap-1">
+            <div className="bg-black/60 backdrop-blur-sm px-1.5 py-0.5 rounded text-[10px] text-white flex items-center gap-1">
+              <div className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse"></div>
+              LIVE
             </div>
-
-            <Button
-              size="sm"
-              variant="destructive"
-              onClick={() => onRemove(camera.id)}
-              className="bg-red-600/90 hover:bg-red-700 border-0"
-            >
-              <X className="w-4 h-4" />
-            </Button>
+            {muted && (
+              <div className="bg-black/60 backdrop-blur-sm p-1 rounded text-white/80">
+                <VolumeX className="w-3 h-3" />
+              </div>
+            )}
           </div>
-        </div>
-
-        {/* Double-click hint */}
-        <div className="absolute top-2 right-2 bg-black/50 text-white text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-          Double-click for fullscreen
-        </div>
+        )}
       </div>
 
-      {/* Info */}
-      <div className="p-3 border-t border-slate-700">
-        <h3 className="font-semibold text-white text-sm">{camera.id.split('_')[0]}</h3>
-        <p className="text-xs text-slate-400 truncate mt-0.5">
-          {camera.label || camera.location || `Traffic Cam near ${camera.id.split('_')[0]}`}
-        </p>
-        {camera.distance !== undefined && (
-          <p className="text-xs text-slate-500 mt-1">
-            {camera.distance}m from route
+      {/* Footer Controls - Always Visible */}
+      <div className="p-3 border-t border-slate-700 bg-slate-800 flex items-center justify-between gap-3">
+        {/* Info */}
+        <div className="flex-1 min-w-0">
+          <h3 className="font-semibold text-white text-sm truncate" title={camera.id}>
+            {camera.id.split('_')[0]}
+          </h3>
+          <p className="text-xs text-slate-400 truncate mt-0.5" title={camera.label}>
+            {camera.label || camera.location || 'Traffic Cam'}
           </p>
-        )}
+          {camera.distance !== undefined && (
+            <p className="text-[10px] text-slate-500 mt-0.5">
+              {Math.round(camera.distance)}m away
+            </p>
+          )}
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex items-center gap-1 shrink-0">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 w-8 p-0 text-slate-400 hover:text-white hover:bg-slate-700"
+            onClick={handleRefresh}
+            title="Refresh Feed"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </Button>
+
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 w-8 p-0 text-slate-400 hover:text-white hover:bg-slate-700"
+            onClick={toggleMute}
+            title={muted ? "Unmute" : "Mute"}
+          >
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </Button>
+
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 w-8 p-0 text-slate-400 hover:text-white hover:bg-slate-700"
+            onClick={handleFullscreen}
+            title="Fullscreen"
+          >
+            <Maximize2 className="w-4 h-4" />
+          </Button>
+
+          <div className="w-px h-4 bg-slate-700 mx-1"></div>
+
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 w-8 p-0 text-red-500 hover:text-red-400 hover:bg-red-950/30"
+            onClick={() => onRemove(camera.id)}
+            title="Remove Camera"
+          >
+            <X className="w-4 h-4" />
+          </Button>
+        </div>
       </div>
     </div>
   );

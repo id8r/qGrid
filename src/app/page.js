@@ -77,15 +77,11 @@ export default function RouteEyePage() {
     else setSearchingDest(true);
 
     try {
-      // Broader search to find airports/landmarks easier
-      const searchQuery = `${query}, Bangalore`;
-      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&limit=10&countrycodes=in&addressdetails=1`;
+      // Switch to Photon (Komoot) for true "type-ahead" autocomplete behavior
+      // Nominatim requires full words, Photon (ES based) handles partials drastically better
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lat=12.9716&lon=77.5946&limit=10`;
 
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent': 'RouteEye/1.0'
-        }
-      });
+      const res = await fetch(url);
 
       if (!res.ok) throw new Error('Search failed');
 
@@ -94,14 +90,22 @@ export default function RouteEyePage() {
       const suggestions = [];
       const seen = new Set();
 
-      data.forEach(item => {
-        // Simple deduplication based on display name
-        if (!seen.has(item.display_name)) {
-          seen.add(item.display_name);
+      // Photon returns GeoJSON
+      data.features.forEach(feature => {
+        const p = feature.properties;
+        if (!p.name) return; // Skip unnamed features
+
+        // Construct readable label from properties
+        const parts = [p.name, p.street, p.district, p.city, p.state].filter(Boolean);
+        const label = parts.join(', ');
+
+        // Basic deduplication
+        if (!seen.has(label)) {
+          seen.add(label);
           suggestions.push({
-            lat: parseFloat(item.lat),
-            lon: parseFloat(item.lon),
-            label: item.display_name
+            lat: feature.geometry.coordinates[1], // GeoJSON is [lon, lat]
+            lon: feature.geometry.coordinates[0],
+            label: label
           });
         }
       });
@@ -136,7 +140,7 @@ export default function RouteEyePage() {
     if (originTimeoutRef.current) clearTimeout(originTimeoutRef.current);
     originTimeoutRef.current = setTimeout(() => {
       searchLocation(value, true);
-    }, 300);
+    }, 250);
   };
 
   const handleDestChange = (e) => {
@@ -146,7 +150,7 @@ export default function RouteEyePage() {
     if (destTimeoutRef.current) clearTimeout(destTimeoutRef.current);
     destTimeoutRef.current = setTimeout(() => {
       searchLocation(value, false);
-    }, 300);
+    }, 250);
   };
 
   const handleOriginKeyDown = (e) => {
@@ -201,24 +205,7 @@ export default function RouteEyePage() {
 
   const clearOrigin = () => {
     setOriginQuery('');
-    // Don't set to null (causes map mount/unmount flickers/blank screen)
-    // Instead reset to default/current but keep map alive
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          setOrigin({
-            lat: position.coords.latitude,
-            lon: position.coords.longitude,
-            label: 'Your Current Location'
-          });
-        },
-        () => {
-          setOrigin({ lat: 12.9716, lon: 77.5946, label: 'Bangalore City Center' });
-        }
-      );
-    } else {
-      setOrigin({ lat: 12.9716, lon: 77.5946, label: 'Bangalore City Center' });
-    }
+    setOrigin(null); // Now safe to set null because MapView handles it
     setOriginSuggestions([]);
   };
 
@@ -232,13 +219,17 @@ export default function RouteEyePage() {
   };
 
   const closeRouteOptions = () => {
+    // Full reset as requested: "reset map to your location or just clear all"
     setRoutes([]);
     setSelectedRoute(null);
     setCameras([]);
-    // Critical: Reset search state as requested by user
+
     setDestQuery('');
     setDestination(null);
     setDestSuggestions([]);
+
+    // Also reset origin to ensure fresh start
+    clearOrigin();
   };
 
   const handleMapClick = (location) => {
@@ -303,20 +294,18 @@ export default function RouteEyePage() {
                   };
                   setOrigin(loc);
                   setOriginQuery('Your Current Location');
-                  if (window.mapInstance) {
+
+                  if (window.mapInstance && typeof window.mapInstance.flyTo === 'function') {
                     window.mapInstance.flyTo({ center: [loc.lon, loc.lat], zoom: 14 });
                   }
                 },
                 (err) => {
-                  console.error("Loc error", err);
-                  // Fallback
-                  const fallback = { lat: 12.9716, lon: 77.5946, label: 'Bangalore City Center' };
-                  setOrigin(fallback);
-                  if (window.mapInstance) {
-                    window.mapInstance.flyTo({ center: [fallback.lon, fallback.lat], zoom: 14 });
-                  }
+                  console.error("Geolocation error:", err.message, err.code);
+                  alert(`Location access failed: ${err.message}. Please enable location permissions.`);
                 }
               );
+            } else {
+              alert("Geolocation is not supported by this browser.");
             }
           }}
           className="flex items-center gap-2 text-sm text-slate-300 hover:text-white transition-colors px-3 py-1.5 rounded-lg hover:bg-slate-700 border border-slate-700"
@@ -329,18 +318,17 @@ export default function RouteEyePage() {
       {/* Main Content */}
       <div className="flex-1 relative overflow-hidden">
         {/* Map */}
-        {origin && (
-          <MapView
-            origin={origin}
-            destination={destination}
-            onDestinationChange={setDestination}
-            onRoutesChange={setRoutes}
-            onRouteSelect={setSelectedRoute}
-            onCamerasChange={setCameras}
-            selectedRoute={selectedRoute}
-            onMapClick={handleMapClick}
-          />
-        )}
+        {/* Map - Always render, handle null origin internally */}
+        <MapView
+          origin={origin}
+          destination={destination}
+          onDestinationChange={setDestination}
+          onRoutesChange={setRoutes}
+          onRouteSelect={setSelectedRoute}
+          onCamerasChange={setCameras}
+          selectedRoute={selectedRoute}
+          onMapClick={handleMapClick}
+        />
 
         {/* Floating Search Card */}
         <div className="absolute top-4 left-4 bg-white rounded-xl shadow-2xl p-4 w-96 z-20">
@@ -494,7 +482,10 @@ export default function RouteEyePage() {
                             </span>
                           )}
                         </div>
-                        {/* Removed redundant camera count here as requested */}
+                        <div className="flex items-center gap-1 bg-slate-100 px-2 py-1 rounded text-xs font-medium text-slate-600">
+                          <Camera className="w-3 h-3" />
+                          {route.cameraCount}
+                        </div>
                       </div>
                       <div className="text-xs text-slate-500 flex items-center gap-3 pl-1">
                         <span className={isShortest ? "font-medium text-green-700" : ""}>{route.distance.toFixed(1)} km</span>
@@ -513,24 +504,24 @@ export default function RouteEyePage() {
                     <div>
                       <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                         <Camera className="w-4 h-4 text-blue-600" />
-                        Camera Coverage
+                        Surveillance Intel
                       </h3>
-                      {/* Removed redundant text line */}
-                    </div>
-                    <div className="text-right">
-                      <div className="text-2xl font-bold text-blue-600">{cameras.length}</div>
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">CAMERAS</div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Active monitoring points
+                      </p>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 mb-4 text-center">
                     <div className="bg-white border border-slate-200 rounded p-2 shadow-sm">
-                      <div className="text-xs text-slate-400 uppercase tracking-wider text-[10px]">Distance</div>
-                      <div className="font-semibold text-sm text-slate-700">{selectedRoute.distance.toFixed(1)} km</div>
+                      <div className="text-xs text-slate-400 uppercase tracking-wider text-[10px]">Cameras</div>
+                      <div className="font-semibold text-sm text-blue-600">{cameras.length}</div>
                     </div>
                     <div className="bg-white border border-slate-200 rounded p-2 shadow-sm">
-                      <div className="text-xs text-slate-400 uppercase tracking-wider text-[10px]">Time</div>
-                      <div className="font-semibold text-sm text-slate-700">{selectedRoute.duration} min</div>
+                      <div className="text-xs text-slate-400 uppercase tracking-wider text-[10px]">Avg Dist</div>
+                      <div className="font-semibold text-sm text-slate-700">
+                        {Math.round(cameras.reduce((acc, cam) => acc + (cam.distance || 0), 0) / (cameras.length || 1))}m
+                      </div>
                     </div>
                     <div className="bg-white border border-slate-200 rounded p-2 shadow-sm">
                       <div className="text-xs text-slate-400 uppercase tracking-wider text-[10px]">Density</div>
@@ -552,7 +543,7 @@ export default function RouteEyePage() {
           </div>
         )}
       </div>
-    </div>
+    </div >
   );
 }
 
