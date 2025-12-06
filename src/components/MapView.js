@@ -135,7 +135,9 @@ export default function MapView({
   // Robust route name extraction from OSRM steps
   const extractRouteName = (route) => {
     if (!route.legs || !route.legs[0] || !route.legs[0].steps) {
-      return route.legs?.[0]?.summary ? `via ${route.legs[0].summary}` : 'Route';
+      const fallback = route.legs?.[0]?.summary || 'Route';
+      // Fix: Truncate summary at comma too
+      return `via ${fallback.split(',')[0].trim()}`;
     }
 
     const steps = route.legs[0].steps;
@@ -156,11 +158,12 @@ export default function MapView({
       .sort(([, a], [, b]) => b - a);
 
     if (sortedRoads.length === 0) {
-      return route.legs[0].summary ? `via ${route.legs[0].summary}` : 'Optimized Route';
+      const fallback = route.legs[0].summary || 'Optimized Route';
+      return `via ${fallback.split(',')[0].trim()}`;
     }
 
-    // Pick top road and keep it short
-    const primaryRoad = sortedRoads[0][0].split(',')[0]; // "Bellary Road, Flyover" -> "Bellary Road"
+    // Pick top road and keep it short (Take only the first part before comma)
+    const primaryRoad = sortedRoads[0][0].split(',')[0].trim();
     return `via ${primaryRoad}`;
   };
 

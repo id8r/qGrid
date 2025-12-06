@@ -5,7 +5,7 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { Maximize2, Volume2, VolumeX, RefreshCw, X, Camera, MapPin } from 'lucide-react';
+import { Maximize2, Minimize2, Volume2, VolumeX, RefreshCw, X, Camera, MapPin } from 'lucide-react';
 
 function CameraGroupContent() {
   const searchParams = useSearchParams();
@@ -171,7 +171,6 @@ function CameraGroupContent() {
 function CameraTile({ camera, onRemove }) {
   const videoRef = useRef(null);
   const containerRef = useRef(null);
-  const [muted, setMuted] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -179,60 +178,32 @@ function CameraTile({ camera, onRemove }) {
   /* - - - - - - - - - - - - - - - - */
 
   useEffect(() => {
-    const handleFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
-    };
-
     const handleKeyPress = (e) => {
       if (e.key === 'Escape' && isFullscreen) {
-        exitFullscreen();
+        setIsFullscreen(false);
       }
     };
 
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    document.addEventListener('keydown', handleKeyPress);
+    if (isFullscreen) {
+      window.addEventListener('keydown', handleKeyPress);
+    }
 
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
-      document.removeEventListener('keydown', handleKeyPress);
-    };
+    return () => window.removeEventListener('keydown', handleKeyPress);
   }, [isFullscreen]);
 
   /* - - - - - - - - - - - - - - - - */
 
-  const handleDoubleClick = () => {
-    if (!isFullscreen && containerRef.current) {
-      if (containerRef.current.requestFullscreen) {
-        containerRef.current.requestFullscreen();
-      } else if (containerRef.current.webkitRequestFullscreen) {
-        containerRef.current.webkitRequestFullscreen();
-      }
-    } else {
-      exitFullscreen();
-    }
+  // Simple override: When maximized, just toggle the state.
+  // We use "fixed inset-0" to look like fullscreen but keep our UI logic intact.
+  const handleFullscreen = () => {
+    setIsFullscreen(!isFullscreen);
   };
 
-  const exitFullscreen = () => {
-    if (document.fullscreenElement) {
-      document.exitFullscreen();
-    } else if (document.webkitFullscreenElement) {
-      document.webkitExitFullscreen();
-    }
+  const handleDoubleClick = () => {
+    setIsFullscreen(!isFullscreen);
   };
 
   /* - - - - - - - - - - - - - - - - */
-
-  const handleFullscreen = () => {
-    if (!isFullscreen && containerRef.current) {
-      if (containerRef.current.requestFullscreen) {
-        containerRef.current.requestFullscreen();
-      } else if (containerRef.current.webkitRequestFullscreen) {
-        containerRef.current.webkitRequestFullscreen();
-      }
-    } else {
-      exitFullscreen();
-    }
-  };
 
   const handleRefresh = () => {
     if (videoRef.current) {
@@ -243,136 +214,119 @@ function CameraTile({ camera, onRemove }) {
     }
   };
 
-  const toggleMute = () => {
-    if (videoRef.current) {
-      videoRef.current.muted = !muted;
-      setMuted(!muted);
-    }
-  };
 
-  /* - - - - - - - - - - - - - - - - */
 
   return (
-    <div
-      ref={containerRef}
-      className="bg-slate-800 rounded-lg overflow-hidden border border-slate-700 group flex flex-col shadow-lg"
-      onDoubleClick={handleDoubleClick}
-    >
-      {/* Video - Fixed height to ensure uniform grid */}
-      <div className="relative w-full h-56 bg-slate-900 cursor-pointer">
-        {loading && !error && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-          </div>
-        )}
-
-        {error ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400">
-            <Camera className="w-12 h-12 mb-2 opacity-50" />
-            <p className="text-sm">Stream unavailable</p>
-            <button
-              onClick={handleRefresh}
-              className="mt-2 text-xs text-blue-400 hover:text-blue-300"
-            >
-              Try again
-            </button>
-          </div>
-        ) : (
-          <video
-            ref={videoRef}
-            src={camera.stream_url}
-            autoPlay
-            muted={muted}
-            loop
-            playsInline
-            onLoadedData={() => setLoading(false)}
-            onError={() => {
-              setLoading(false);
-              setError(true);
-            }}
-            className="w-full h-full object-cover"
-          />
-        )}
-
-        {/* Status Indicator Overlay (Always visible) */}
-        {!loading && !error && (
-          <div className="absolute top-2 right-2 flex gap-1">
-            <div className="bg-black/60 backdrop-blur-sm px-1.5 py-0.5 rounded text-[10px] text-white flex items-center gap-1">
-              <div className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse"></div>
-              LIVE
+    <>
+      <div
+        ref={containerRef}
+        className={`bg-slate-800 rounded-lg overflow-hidden border border-slate-700 group flex flex-col shadow-lg camera-card transition-all duration-300 ${
+          // Fallback for non-native fullscreen or initial transition
+          isFullscreen ? 'fixed inset-0 z-50 rounded-none border-0 w-full h-full' : ''
+          }`}
+        onDoubleClick={handleDoubleClick}
+      >
+        {/* Video - Dynamic height handled by CSS in fullscreen */}
+        {/* min-h-0 is CRITICAL for flex-1 to work properly with video in flex-col */}
+        <div className={`relative bg-slate-900 cursor-pointer video-container min-h-0 ${isFullscreen ? 'flex-1 w-full' : 'w-full h-56'}`}>
+          {loading && !error && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
             </div>
-            {muted && (
-              <div className="bg-black/60 backdrop-blur-sm p-1 rounded text-white/80">
-                <VolumeX className="w-3 h-3" />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+          )}
 
-      {/* Footer Controls - Always Visible */}
-      <div className="p-3 border-t border-slate-700 bg-slate-800 flex items-center justify-between gap-3">
-        {/* Info */}
-        <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-white text-sm truncate" title={camera.id}>
-            {camera.id.split('_')[0]}
-          </h3>
-          <p className="text-xs text-slate-400 truncate mt-0.5" title={camera.label}>
-            {camera.label || camera.location || 'Traffic Cam'}
-          </p>
-          {camera.distance !== undefined && (
-            <p className="text-[10px] text-slate-500 mt-0.5">
-              {Math.round(camera.distance)}m away
-            </p>
+          {error ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400">
+              <Camera className="w-12 h-12 mb-2 opacity-50" />
+              <p className="text-sm">Stream unavailable</p>
+              <button
+                onClick={handleRefresh}
+                className="mt-2 text-xs text-blue-400 hover:text-blue-300"
+              >
+                Try again
+              </button>
+            </div>
+          ) : (
+            <video
+              ref={videoRef}
+              src={camera.stream_url}
+              autoPlay
+              muted
+              loop
+              playsInline
+              onLoadedData={() => setLoading(false)}
+              onError={() => {
+                setLoading(false);
+                setError(true);
+              }}
+              className={`w-full h-full ${isFullscreen ? 'object-contain' : 'object-cover'}`}
+            />
+          )}
+
+          {/* Status Indicator Overlay (Always visible) */}
+          {!loading && !error && (
+            <div className="absolute top-2 right-2 flex gap-1">
+              <div className="bg-black/60 backdrop-blur-sm px-1.5 py-0.5 rounded text-[10px] font-medium text-white flex items-center gap-1.5 border border-white/10">
+                <div className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse"></div>
+                LIVE
+              </div>
+            </div>
           )}
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-1 shrink-0">
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-8 w-8 p-0 text-slate-400 hover:text-white hover:bg-slate-700"
-            onClick={handleRefresh}
-            title="Refresh Feed"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </Button>
+        <div className="p-3 border-t border-slate-700 bg-slate-800 flex items-center justify-between gap-3 shrink-0">
+          {/* Info */}
+          <div className="flex-1 min-w-0">
+            <h3 className="font-semibold text-white text-sm truncate" title={camera.id}>
+              {camera.id.split('_')[0]}
+            </h3>
+            <p className="text-xs text-slate-400 truncate mt-0.5" title={camera.label}>
+              {camera.label || camera.location || 'Traffic Cam'}
+            </p>
+            {camera.distance !== undefined && (
+              <p className="text-[10px] text-slate-500 mt-0.5">
+                {Math.round(camera.distance)}m from road
+              </p>
+            )}
+          </div>
 
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-8 w-8 p-0 text-slate-400 hover:text-white hover:bg-slate-700"
-            onClick={toggleMute}
-            title={muted ? "Unmute" : "Mute"}
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </Button>
+          {/* Action Buttons */}
+          <div className="flex items-center gap-1 shrink-0">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 w-8 p-0 text-slate-400 hover:text-white hover:bg-slate-700"
+              onClick={handleRefresh}
+              title="Refresh Feed"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </Button>
 
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-8 w-8 p-0 text-slate-400 hover:text-white hover:bg-slate-700"
-            onClick={handleFullscreen}
-            title="Fullscreen"
-          >
-            <Maximize2 className="w-4 h-4" />
-          </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 w-8 p-0 text-slate-400 hover:text-white hover:bg-slate-700"
+              onClick={handleFullscreen}
+              title={isFullscreen ? "Minimize" : "Maximize"}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </Button>
 
-          <div className="w-px h-4 bg-slate-700 mx-1"></div>
+            <div className="w-px h-4 bg-slate-700 mx-1"></div>
 
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-8 w-8 p-0 text-red-500 hover:text-red-400 hover:bg-red-950/30"
-            onClick={() => onRemove(camera.id)}
-            title="Remove Camera"
-          >
-            <X className="w-4 h-4" />
-          </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 w-8 p-0 text-red-500 hover:text-red-400 hover:bg-red-950/30"
+              onClick={() => onRemove(camera.id)}
+              title="Remove Camera"
+            >
+              <X className="w-4 h-4" />
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 

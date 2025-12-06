@@ -79,7 +79,11 @@ export default function RouteEyePage() {
     try {
       // Switch to Photon (Komoot) for true "type-ahead" autocomplete behavior
       // Nominatim requires full words, Photon (ES based) handles partials drastically better
-      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lat=12.9716&lon=77.5946&limit=10`;
+      // Use BBOX instead of Point Bias. Point Bias (lat/lon) forces ranking by distance (hiding KIAL because HAL is closer).
+      // BBOX filters to Bangalore but ranks by Importance (KIAL > HAL).
+      // bbox format: min_lon,min_lat,max_lon,max_lat
+      const bbox = '77.3,12.8,77.9,13.5'; // Covers South BLR to Devanahalli (KIAL)
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&bbox=${bbox}&limit=15`;
 
       const res = await fetch(url);
 
@@ -234,8 +238,8 @@ export default function RouteEyePage() {
 
   const handleMapClick = (location) => {
     // Smartly fill inputs based on what's empty
-    // If origin query is empty (cleared), treat as setting origin
-    if (!originQuery) {
+    // If origin is null (cleared explicitly) OR origin query is empty, treat as setting origin
+    if (!origin || !originQuery) {
       setOrigin(location);
       setOriginQuery(location.label);
     } else {
