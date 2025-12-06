@@ -28,6 +28,8 @@ export default function RouteEyePage() {
   const [showDestDropdown, setShowDestDropdown] = useState(false);
   const [searchingOrigin, setSearchingOrigin] = useState(false);
   const [searchingDest, setSearchingDest] = useState(false);
+  const [originSelectedIndex, setOriginSelectedIndex] = useState(-1);
+  const [destSelectedIndex, setDestSelectedIndex] = useState(-1);
 
   const originTimeoutRef = useRef(null);
   const destTimeoutRef = useRef(null);
@@ -117,10 +119,12 @@ export default function RouteEyePage() {
       if (isOrigin) {
         setOriginSuggestions(suggestions);
         setShowOriginDropdown(suggestions.length > 0);
+        setOriginSelectedIndex(-1); // Reset index
         setSearchingOrigin(false);
       } else {
         setDestSuggestions(suggestions);
         setShowDestDropdown(suggestions.length > 0);
+        setDestSelectedIndex(-1); // Reset index
         setSearchingDest(false);
       }
     } catch (err) {
@@ -158,10 +162,18 @@ export default function RouteEyePage() {
   };
 
   const handleOriginKeyDown = (e) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setOriginSelectedIndex(prev => Math.min(prev + 1, originSuggestions.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setOriginSelectedIndex(prev => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter') {
       e.preventDefault();
       if (originSuggestions.length > 0) {
-        selectOrigin(originSuggestions[0]);
+        // Select highlighted, or first if none highlighted
+        const idx = originSelectedIndex >= 0 ? originSelectedIndex : 0;
+        selectOrigin(originSuggestions[idx]);
       }
     } else if (e.key === 'Escape') {
       setShowOriginDropdown(false);
@@ -169,10 +181,17 @@ export default function RouteEyePage() {
   };
 
   const handleDestKeyDown = (e) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setDestSelectedIndex(prev => Math.min(prev + 1, destSuggestions.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setDestSelectedIndex(prev => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter') {
       e.preventDefault();
       if (destSuggestions.length > 0) {
-        selectDestination(destSuggestions[0]);
+        const idx = destSelectedIndex >= 0 ? destSelectedIndex : 0;
+        selectDestination(destSuggestions[idx]);
       }
     } else if (e.key === 'Escape') {
       setShowDestDropdown(false);
@@ -372,7 +391,8 @@ export default function RouteEyePage() {
                     <button
                       key={idx}
                       onClick={() => selectOrigin(suggestion)}
-                      className="w-full text-left px-3 py-2 hover:bg-blue-50 text-sm border-b border-slate-100 last:border-0"
+                      className={`w-full text-left px-3 py-2 text-sm border-b border-slate-100 last:border-0 ${idx === originSelectedIndex ? 'bg-blue-100' : 'hover:bg-blue-50'
+                        }`}
                     >
                       <div className="font-medium text-slate-900">{suggestion.label.split(',')[0]}</div>
                       <div className="text-xs text-slate-500 truncate">{suggestion.label}</div>
@@ -428,7 +448,8 @@ export default function RouteEyePage() {
                     <button
                       key={idx}
                       onClick={() => selectDestination(suggestion)}
-                      className="w-full text-left px-3 py-2 hover:bg-blue-50 text-sm border-b border-slate-100 last:border-0"
+                      className={`w-full text-left px-3 py-2 text-sm border-b border-slate-100 last:border-0 ${idx === destSelectedIndex ? 'bg-blue-100' : 'hover:bg-blue-50'
+                        }`}
                     >
                       <div className="font-medium text-slate-900">{suggestion.label.split(',')[0]}</div>
                       <div className="text-xs text-slate-500 truncate">{suggestion.label}</div>
