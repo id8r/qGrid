@@ -1,65 +1,559 @@
-import Image from "next/image";
+/* src/app/page.js | RouteEye - Professional Traffic Intelligence | Sree | 06 Dec 2025 */
 
-export default function Home() {
+'use client';
+
+import { useState, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Camera, Navigation, ArrowLeftRight, X, MapPin, Eye } from 'lucide-react';
+
+const MapView = dynamic(() => import('@/components/MapView'), {
+  ssr: false,
+  loading: () => <div className="w-full h-full bg-slate-100 flex items-center justify-center">Loading map...</div>
+});
+
+export default function RouteEyePage() {
+  const [origin, setOrigin] = useState(null);
+  const [destination, setDestination] = useState(null);
+  const [routes, setRoutes] = useState([]);
+  const [selectedRoute, setSelectedRoute] = useState(null);
+  const [cameras, setCameras] = useState([]);
+
+  const [originQuery, setOriginQuery] = useState('');
+  const [destQuery, setDestQuery] = useState('');
+  const [originSuggestions, setOriginSuggestions] = useState([]);
+  const [destSuggestions, setDestSuggestions] = useState([]);
+  const [showOriginDropdown, setShowOriginDropdown] = useState(false);
+  const [showDestDropdown, setShowDestDropdown] = useState(false);
+  const [searchingOrigin, setSearchingOrigin] = useState(false);
+  const [searchingDest, setSearchingDest] = useState(false);
+
+  const originTimeoutRef = useRef(null);
+  const destTimeoutRef = useRef(null);
+
+  /* - - - - - - - - - - - - - - - - */
+
+  useEffect(() => {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const location = {
+            lat: position.coords.latitude,
+            lon: position.coords.longitude,
+            label: 'Your Current Location'
+          };
+          setOrigin(location);
+          setOriginQuery('Your Current Location');
+        },
+        () => {
+          const fallback = { lat: 12.9716, lon: 77.5946, label: 'Bangalore City Center' };
+          setOrigin(fallback);
+          setOriginQuery('Bangalore City Center');
+        }
+      );
+    } else {
+      const fallback = { lat: 12.9716, lon: 77.5946, label: 'Bangalore City Center' };
+      setOrigin(fallback);
+      setOriginQuery('Bangalore City Center');
+    }
+  }, []);
+
+  /* - - - - - - - - - - - - - - - - */
+
+  const searchLocation = async (query, isOrigin) => {
+    if (!query.trim() || query.length < 2) {
+      if (isOrigin) {
+        setOriginSuggestions([]);
+        setSearchingOrigin(false);
+      } else {
+        setDestSuggestions([]);
+        setSearchingDest(false);
+      }
+      return;
+    }
+
+    if (isOrigin) setSearchingOrigin(true);
+    else setSearchingDest(true);
+
+    try {
+      // Broader search to find airports/landmarks easier
+      const searchQuery = `${query}, Bangalore`;
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&limit=10&countrycodes=in&addressdetails=1`;
+
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': 'RouteEye/1.0'
+        }
+      });
+
+      if (!res.ok) throw new Error('Search failed');
+
+      const data = await res.json();
+
+      const suggestions = [];
+      const seen = new Set();
+
+      data.forEach(item => {
+        // Simple deduplication based on display name
+        if (!seen.has(item.display_name)) {
+          seen.add(item.display_name);
+          suggestions.push({
+            lat: parseFloat(item.lat),
+            lon: parseFloat(item.lon),
+            label: item.display_name
+          });
+        }
+      });
+
+      if (isOrigin) {
+        setOriginSuggestions(suggestions);
+        setShowOriginDropdown(suggestions.length > 0);
+        setSearchingOrigin(false);
+      } else {
+        setDestSuggestions(suggestions);
+        setShowDestDropdown(suggestions.length > 0);
+        setSearchingDest(false);
+      }
+    } catch (err) {
+      console.error('Search error:', err);
+      if (isOrigin) {
+        setOriginSuggestions([]);
+        setSearchingOrigin(false);
+      } else {
+        setDestSuggestions([]);
+        setSearchingDest(false);
+      }
+    }
+  };
+
+  /* - - - - - - - - - - - - - - - - */
+
+  const handleOriginChange = (e) => {
+    const value = e.target.value;
+    setOriginQuery(value);
+
+    if (originTimeoutRef.current) clearTimeout(originTimeoutRef.current);
+    originTimeoutRef.current = setTimeout(() => {
+      searchLocation(value, true);
+    }, 300);
+  };
+
+  const handleDestChange = (e) => {
+    const value = e.target.value;
+    setDestQuery(value);
+
+    if (destTimeoutRef.current) clearTimeout(destTimeoutRef.current);
+    destTimeoutRef.current = setTimeout(() => {
+      searchLocation(value, false);
+    }, 300);
+  };
+
+  const handleOriginKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (originSuggestions.length > 0) {
+        selectOrigin(originSuggestions[0]);
+      }
+    } else if (e.key === 'Escape') {
+      setShowOriginDropdown(false);
+    }
+  };
+
+  const handleDestKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (destSuggestions.length > 0) {
+        selectDestination(destSuggestions[0]);
+      }
+    } else if (e.key === 'Escape') {
+      setShowDestDropdown(false);
+    }
+  };
+
+  /* - - - - - - - - - - - - - - - - */
+
+  const selectOrigin = (suggestion) => {
+    setOrigin(suggestion);
+    setOriginQuery(suggestion.label);
+    setShowOriginDropdown(false);
+    setOriginSuggestions([]);
+  };
+
+  const selectDestination = (suggestion) => {
+    setDestination(suggestion);
+    setDestQuery(suggestion.label);
+    setShowDestDropdown(false);
+    setDestSuggestions([]);
+  };
+
+  /* - - - - - - - - - - - - - - - - */
+
+  const swapLocations = () => {
+    const tempOrigin = origin;
+    const tempQuery = originQuery;
+
+    setOrigin(destination);
+    setDestination(tempOrigin);
+    setOriginQuery(destQuery);
+    setDestQuery(tempQuery);
+  };
+
+  const clearOrigin = () => {
+    setOriginQuery('');
+    // Don't set to null (causes map mount/unmount flickers/blank screen)
+    // Instead reset to default/current but keep map alive
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          setOrigin({
+            lat: position.coords.latitude,
+            lon: position.coords.longitude,
+            label: 'Your Current Location'
+          });
+        },
+        () => {
+          setOrigin({ lat: 12.9716, lon: 77.5946, label: 'Bangalore City Center' });
+        }
+      );
+    } else {
+      setOrigin({ lat: 12.9716, lon: 77.5946, label: 'Bangalore City Center' });
+    }
+    setOriginSuggestions([]);
+  };
+
+  const clearDestination = () => {
+    setDestQuery('');
+    setDestination(null);
+    setDestSuggestions([]);
+    setRoutes([]);
+    setSelectedRoute(null);
+    setCameras([]);
+  };
+
+  const closeRouteOptions = () => {
+    setRoutes([]);
+    setSelectedRoute(null);
+    setCameras([]);
+    // Critical: Reset search state as requested by user
+    setDestQuery('');
+    setDestination(null);
+    setDestSuggestions([]);
+  };
+
+  const handleMapClick = (location) => {
+    // Smartly fill inputs based on what's empty
+    // If origin query is empty (cleared), treat as setting origin
+    if (!originQuery) {
+      setOrigin(location);
+      setOriginQuery(location.label);
+    } else {
+      setDestination(location);
+      setDestQuery(location.label);
+    }
+  };
+
+  /* - - - - - - - - - - - - - - - - */
+
+  const openCameraGroup = () => {
+    if (!cameras.length || !selectedRoute) return;
+
+    const sessionId = 'route_' + Date.now();
+    const routeData = {
+      cameras: cameras,
+      origin: origin?.label || 'Unknown',
+      destination: destination?.label || 'Unknown',
+      routeName: selectedRoute.name || 'Selected Route',
+      distance: selectedRoute.distance,
+      duration: selectedRoute.duration
+    };
+
+    localStorage.setItem(sessionId, JSON.stringify(routeData));
+    // Open in new tab but ensure it works - using a robust method
+    const newWindow = window.open(`/camera-group?session=${sessionId}`, '_blank');
+    if (newWindow) newWindow.focus();
+  };
+
+  /* - - - - - - - - - - - - - - - - */
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.js file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="h-screen flex flex-col bg-slate-900">
+      {/* Professional Header */}
+      <header className="bg-slate-800 border-b border-slate-700 px-6 py-3 flex items-center justify-between shadow-lg">
+        <div className="flex items-center gap-3">
+          <div className="bg-gradient-to-br from-blue-500 to-blue-700 p-2.5 rounded-lg shadow-lg">
+            <Camera className="w-6 h-6 text-white" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-white">RouteEye Intelligence</h1>
+            <p className="text-xs text-slate-400">Traffic Camera Monitoring System</p>
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        <button
+          onClick={() => {
+            // Force reset to current location
+            if (navigator.geolocation) {
+              navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                  const loc = {
+                    lat: pos.coords.latitude,
+                    lon: pos.coords.longitude,
+                    label: 'Your Current Location'
+                  };
+                  setOrigin(loc);
+                  setOriginQuery('Your Current Location');
+                  if (window.mapInstance) {
+                    window.mapInstance.flyTo({ center: [loc.lon, loc.lat], zoom: 14 });
+                  }
+                },
+                (err) => {
+                  console.error("Loc error", err);
+                  // Fallback
+                  const fallback = { lat: 12.9716, lon: 77.5946, label: 'Bangalore City Center' };
+                  setOrigin(fallback);
+                  if (window.mapInstance) {
+                    window.mapInstance.flyTo({ center: [fallback.lon, fallback.lat], zoom: 14 });
+                  }
+                }
+              );
+            }
+          }}
+          className="flex items-center gap-2 text-sm text-slate-300 hover:text-white transition-colors px-3 py-1.5 rounded-lg hover:bg-slate-700 border border-slate-700"
+        >
+          <Navigation className="w-4 h-4 text-blue-400" />
+          <span className="hidden sm:inline">Your Location</span>
+        </button>
+      </header>
+
+      {/* Main Content */}
+      <div className="flex-1 relative overflow-hidden">
+        {/* Map */}
+        {origin && (
+          <MapView
+            origin={origin}
+            destination={destination}
+            onDestinationChange={setDestination}
+            onRoutesChange={setRoutes}
+            onRouteSelect={setSelectedRoute}
+            onCamerasChange={setCameras}
+            selectedRoute={selectedRoute}
+            onMapClick={handleMapClick}
+          />
+        )}
+
+        {/* Floating Search Card */}
+        <div className="absolute top-4 left-4 bg-white rounded-xl shadow-2xl p-4 w-96 z-20">
+          <div className="space-y-3">
+            {/* Origin */}
+            <div className="relative z-[60]">
+              <label className="text-xs font-semibold text-slate-700 mb-1 block">Origin</label>
+              <div className="relative">
+                <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-green-600" />
+                <Input
+                  type="text"
+                  placeholder="Enter starting point..."
+                  value={originQuery}
+                  onChange={handleOriginChange}
+                  onKeyDown={handleOriginKeyDown}
+                  onFocus={() => originSuggestions.length > 0 && setShowOriginDropdown(true)}
+                  className="pl-10 pr-8 border-slate-300"
+                />
+                {searchingOrigin ? (
+                  <div className="absolute right-2 top-1/2 transform -translate-y-1/2">
+                    <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+                  </div>
+                ) : originQuery && (
+                  <button
+                    onClick={clearOrigin}
+                    className="absolute right-2 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {/* Origin Dropdown */}
+              {showOriginDropdown && originSuggestions.length > 0 && (
+                <div className="absolute top-full mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-xl z-30 max-h-60 overflow-y-auto">
+                  {originSuggestions.map((suggestion, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => selectOrigin(suggestion)}
+                      className="w-full text-left px-3 py-2 hover:bg-blue-50 text-sm border-b border-slate-100 last:border-0"
+                    >
+                      <div className="font-medium text-slate-900">{suggestion.label.split(',')[0]}</div>
+                      <div className="text-xs text-slate-500 truncate">{suggestion.label}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Swap Button */}
+            <div className="flex justify-center items-center py-1">
+              <button
+                onClick={swapLocations}
+                disabled={!origin || !destination}
+                className="p-1.5 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-slate-200"
+              >
+                <ArrowLeftRight className="w-4 h-4 text-slate-600" />
+              </button>
+            </div>
+
+            {/* Destination */}
+            <div className="relative z-[50]">
+              <label className="text-xs font-semibold text-slate-700 mb-1 block">Destination</label>
+              <div className="relative">
+                <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-red-600" />
+                <Input
+                  type="text"
+                  placeholder="Enter destination..."
+                  value={destQuery}
+                  onChange={handleDestChange}
+                  onKeyDown={handleDestKeyDown}
+                  onFocus={() => destSuggestions.length > 0 && setShowDestDropdown(true)}
+                  className="pl-10 pr-8 border-slate-300"
+                />
+                {searchingDest ? (
+                  <div className="absolute right-2 top-1/2 transform -translate-y-1/2">
+                    <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+                  </div>
+                ) : destQuery && (
+                  <button
+                    onClick={clearDestination}
+                    className="absolute right-2 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {/* Destination Dropdown */}
+              {showDestDropdown && destSuggestions.length > 0 && (
+                <div className="absolute top-full mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-xl z-30 max-h-60 overflow-y-auto">
+                  {destSuggestions.map((suggestion, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => selectDestination(suggestion)}
+                      className="w-full text-left px-3 py-2 hover:bg-blue-50 text-sm border-b border-slate-100 last:border-0"
+                    >
+                      <div className="font-medium text-slate-900">{suggestion.label.split(',')[0]}</div>
+                      <div className="text-xs text-slate-500 truncate">{suggestion.label}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
-      </main>
+
+        {/* Combined Route & Camera Panel */}
+        {routes.length > 0 && (
+          <div className="absolute top-4 right-4 w-96 z-20">
+            <div className="bg-white rounded-xl shadow-2xl overflow-hidden">
+              {/* Header */}
+              <div className="p-4 border-b border-slate-100 flex justify-between items-center">
+                <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <Navigation className="w-4 h-4 text-blue-600" />
+                  Route Options
+                </h3>
+                <button
+                  onClick={closeRouteOptions}
+                  className="text-slate-400 hover:text-red-500 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Routes List */}
+              <div className="p-2 space-y-1 max-h-60 overflow-y-auto">
+                {routes.map((route, idx) => {
+                  const isShortest = idx === routes.reduce((minIdx, r, i, arr) => r.duration < arr[minIdx].duration ? i : minIdx, 0);
+                  const isSelected = selectedRoute?.index === route.index;
+
+
+                  return (
+                    <button
+                      key={idx}
+                      onClick={() => setSelectedRoute(route)}
+                      onDoubleClick={openCameraGroup}
+                      className={`w-full text-left p-3 rounded-lg transition-all border ${isSelected
+                        ? 'bg-blue-50 border-blue-200 shadow-sm'
+                        : 'bg-white border-transparent hover:bg-slate-50 hover:border-slate-100'
+                        } group`}
+                    >
+                      <div className="flex justify-between items-center mb-1">
+                        <div className="flex items-center gap-2 max-w-[90%]">
+                          <span className={`text-sm truncate ${isSelected ? 'font-bold text-blue-900' : 'font-semibold text-slate-700'}`}>
+                            {route.name}
+                          </span>
+                          {isShortest && (
+                            <span className="text-[10px] font-bold bg-green-100 text-green-700 px-1.5 py-0.5 rounded border border-green-200 flex-shrink-0">
+                              Shortest
+                            </span>
+                          )}
+                        </div>
+                        {/* Removed redundant camera count here as requested */}
+                      </div>
+                      <div className="text-xs text-slate-500 flex items-center gap-3 pl-1">
+                        <span className={isShortest ? "font-medium text-green-700" : ""}>{route.distance.toFixed(1)} km</span>
+                        <span className="w-1 h-1 bg-slate-300 rounded-full"></span>
+                        <span className={isShortest ? "font-medium text-green-700" : ""}>{route.duration} min</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Camera Coverage Section - Aesthetic Update */}
+              {cameras.length > 0 && selectedRoute && (
+                <div className="bg-slate-50 border-t border-slate-100 p-4">
+                  <div className="flex items-start justify-between mb-4">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                        <Camera className="w-4 h-4 text-blue-600" />
+                        Camera Coverage
+                      </h3>
+                      {/* Removed redundant text line */}
+                    </div>
+                    <div className="text-right">
+                      <div className="text-2xl font-bold text-blue-600">{cameras.length}</div>
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">CAMERAS</div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 mb-4 text-center">
+                    <div className="bg-white border border-slate-200 rounded p-2 shadow-sm">
+                      <div className="text-xs text-slate-400 uppercase tracking-wider text-[10px]">Distance</div>
+                      <div className="font-semibold text-sm text-slate-700">{selectedRoute.distance.toFixed(1)} km</div>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded p-2 shadow-sm">
+                      <div className="text-xs text-slate-400 uppercase tracking-wider text-[10px]">Time</div>
+                      <div className="font-semibold text-sm text-slate-700">{selectedRoute.duration} min</div>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded p-2 shadow-sm">
+                      <div className="text-xs text-slate-400 uppercase tracking-wider text-[10px]">Density</div>
+                      <div className="font-semibold text-sm text-slate-700">{(cameras.length / selectedRoute.distance).toFixed(1)}/km</div>
+                    </div>
+                  </div>
+
+                  <Button
+                    onClick={openCameraGroup}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white shadow-md font-medium"
+                    size="default"
+                  >
+                    <Eye className="w-4 h-4 mr-2" />
+                    View Live Camera Feeds
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
+
+/* - - - - - - - - - - - - - - - - */

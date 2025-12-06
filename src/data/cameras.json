@@ -1,0 +1,128 @@
+[
+  {
+    "id": "BTP-CAM-001",
+    "lat": 12.9716,
+    "lon": 77.5946,
+    "label": "MG Road Junction",
+    "stream_url": "https://videos.pexels.com/video-files/34952347/14805995_1440_2560_32fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-002",
+    "lat": 12.9698,
+    "lon": 77.5980,
+    "label": "Brigade Road Entry",
+    "stream_url": "https://videos.pexels.com/video-files/35022647/14836389_1440_2560_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-003",
+    "lat": 12.9750,
+    "lon": 77.6010,
+    "label": "Commercial Street",
+    "stream_url": "https://videos.pexels.com/video-files/35002555/14828714_1080_1920_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-004",
+    "lat": 12.9800,
+    "lon": 77.5900,
+    "label": "Cubbon Park Circle",
+    "stream_url": "https://videos.pexels.com/video-files/853953/853953-hd_1920_1080_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-005",
+    "lat": 12.9650,
+    "lon": 77.6050,
+    "label": "Koramangala 80 Feet",
+    "stream_url": "https://videos.pexels.com/video-files/5293708/5293708-hd_1920_1080_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-006",
+    "lat": 12.9850,
+    "lon": 77.5850,
+    "label": "Cantonment Station",
+    "stream_url": "https://videos.pexels.com/video-files/35040200/14843184_1920_1080_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-007",
+    "lat": 12.9600,
+    "lon": 77.5900,
+    "label": "Lalbagh Main Gate",
+    "stream_url": "https://videos.pexels.com/video-files/35040252/14843192_1920_1080_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-008",
+    "lat": 12.9780,
+    "lon": 77.6100,
+    "label": "Indiranagar 100 Feet",
+    "stream_url": "https://videos.pexels.com/video-files/20038088/20038088-hd_1920_1080_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-009",
+    "lat": 12.9550,
+    "lon": 77.6150,
+    "label": "HSR Layout",
+    "stream_url": "https://videos.pexels.com/video-files/32665228/13926764_2560_1440_24fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-010",
+    "lat": 12.9900,
+    "lon": 77.5950,
+    "label": "Hebbal Flyover",
+    "stream_url": "https://videos.pexels.com/video-files/26424460/11951746_1920_1080_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-011",
+    "lat": 12.9650,
+    "lon": 77.5800,
+    "label": "Jayanagar 4th Block",
+    "stream_url": "https://videos.pexels.com/video-files/34793601/14751674_1080_1920_60fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-012",
+    "lat": 12.9820,
+    "lon": 77.6200,
+    "label": "Old Airport Road",
+    "stream_url": "https://videos.pexels.com/video-files/18522781/18522781-uhd_1440_2560_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-013",
+    "lat": 12.9500,
+    "lon": 77.6000,
+    "label": "BTM Layout Signal",
+    "stream_url": "https://videos.pexels.com/video-files/5259953/5259953-hd_1920_1080_25fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-014",
+    "lat": 12.9950,
+    "lon": 77.5900,
+    "label": "Yeshwanthpur Circle",
+    "stream_url": "https://videos.pexels.com/video-files/30230719/12960819_2560_1440_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-015",
+    "lat": 12.9720,
+    "lon": 77.6300,
+    "label": "Whitefield Main Road",
+    "stream_url": "https://videos.pexels.com/video-files/30381745/13020031_2560_1440_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-016",
+    "lat": 12.9450,
+    "lon": 77.5950,
+    "label": "Bannerghatta Road",
+    "stream_url": "https://videos.pexels.com/video-files/30263357/12974287_2560_1440_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-017",
+    "lat": 12.9880,
+    "lon": 77.6400,
+    "label": "Marathahalli Bridge",
+    "stream_url": "https://videos.pexels.com/video-files/30722588/13143925_2560_1440_30fps.mp4"
+  },
+  {
+    "id": "BTP-CAM-018",
+    "lat": 12.9580,
+    "lon": 77.5750,
+    "label": "JP Nagar Metro",
+    "stream_url": "https://videos.pexels.com/video-files/35057102/14850215_1080_1920_30fps.mp4"
+  }
+]
