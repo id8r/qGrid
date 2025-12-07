@@ -1,16 +1,25 @@
-/* src/app/page.js | RouteEye - fix for window-not-defined build error | Sree | 2025-12-07 */
-/* ------------------------------------------------------------------------------- */
+/* src/app/page.js | RouteEye with Mappls Integration | Sree | 07 Dec 2025 */
 
 import dynamic from 'next/dynamic';
 import React from 'react';
 
-// Dynamically import the client map UI — ssr: false ensures it never runs on the server.
-const MapClient = dynamic(() => import('../components/MapplsClientMap'), { ssr: false });
+// Dynamically import the integrated RouteEye component with Mappls
+const RouteEye = dynamic(() => import('../components/RouteEyeWithMappls'), {
+  ssr: false,
+  loading: () => (
+    <div style={{ width: '100%', height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f1f5f9' }}>
+      <div style={{ textAlign: 'center' }}>
+        <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#334155' }}>Loading RouteEye...</div>
+        <div style={{ fontSize: '14px', color: '#64748b', marginTop: '8px' }}>Initializing Mappls SDK</div>
+      </div>
+    </div>
+  )
+});
 
 export default function Page() {
   return (
     <main style={{ width: '100%', height: '100vh' }}>
-      <MapClient />
+      <RouteEye />
     </main>
   );
 }
