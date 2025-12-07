@@ -32,30 +32,34 @@ export default function MapView({
     if (map.current || !mapContainer.current) return;
 
     try {
-      map.current = new maplibregl.Map({
-        container: mapContainer.current,
-        style: {
-          version: 8,
-          sources: {
-            osm: {
+        // OSM code commented out to prevent accidental use
+        /*
+        map.current = new maplibregl.Map({
+          container: mapContainer.current,
+          style: {
+            version: 8,
+            sources: {
+              osm: {
+                type: 'raster',
+                tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+                tileSize: 256,
+                attribution: ''
+              }
+            },
+            layers: [{
+              id: 'osm',
               type: 'raster',
-              tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-              tileSize: 256,
-              attribution: ''
-            }
+              source: 'osm',
+              minzoom: 0,
+              maxzoom: 19
+            }]
           },
-          layers: [{
-            id: 'osm',
-            type: 'raster',
-            source: 'osm',
-            minzoom: 0,
-            maxzoom: 19
-          }]
-        },
-        center: [77.5946, 12.9716],
-        zoom: 12,
-        attributionControl: false
-      });
+          center: [77.5946, 12.9716],
+          zoom: 12,
+          attributionControl: false
+        });
+        */
+        // ...existing code...
 
       map.current.on('load', () => {
         setMapLoaded(true);

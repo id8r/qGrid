@@ -151,6 +151,7 @@ export default function MapplsMapView({
         }
 
         try {
+                console.log('MAPPLS API CALL: Requesting route directions from Mappls SDK');
             const directionObj = {
                 map: mapInstance.current, // Auto-draw traffic line on map
                 resource: 'route_traffic', // Explicitly request Traffic data
@@ -238,7 +239,7 @@ export default function MapplsMapView({
             polylineRef.current = null;
         }
 
-        // Draw Multi-colored traffic line? 
+        // Draw Multi-colored traffic line?
         // Plugin handles it via 'map: mapInstance.current' in directionObj.
 
         // Draw Cameras
