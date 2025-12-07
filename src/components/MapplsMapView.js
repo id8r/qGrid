@@ -237,12 +237,14 @@ export default function MapplsMapView({
         // For now, drawing manual blue line to ensure stability with our Camera logic.
         const path = selectedRoute.coordinates.map(c => ({ lat: c[0], lng: c[1] }));
 
+        console.log("🎨 DRAWING MAGENTA ROUTE FOR VERIFICATION - " + new Date().toISOString());
+
         polylineRef.current = new Mappls.Polyline({
             map: mapInstance.current,
             path: path,
-            strokeColor: '#3b82f6',
-            strokeOpacity: 0.8,
-            strokeWeight: 6,
+            strokeColor: '#ff00ff', // MAGENTA for Verification
+            strokeOpacity: 0.9,
+            strokeWeight: 8,
             fitbounds: true
         });
 
