@@ -1,6 +1,6 @@
 // pages/index.js — RouteEye PoC — single-file Next.js (pages router) — Sree — 2025-12-07
 
-"client-only"
+"use client"
 
 import React, { useEffect, useRef, useState } from 'react';
 
