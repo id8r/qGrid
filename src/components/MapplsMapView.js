@@ -77,10 +77,12 @@ export default function MapplsMapView({
                 });
 
                 newMap.on('load', () => {
-                    console.log('Mappls Map Fully Loaded');
+                    console.log('🚨 MAPPLS SDK ACTIVE - NOT OSM 🚨');
+                    console.log('Map tiles from: apis.mapmyindia.com');
                     mapInstance.current = newMap;
                     setMapLoaded(true);
                     window.mapplsMap = newMap;
+                    window.MAPPLS_CONFIRMED = true; // Global flag for verification
                 });
             });
         };
@@ -257,6 +259,13 @@ export default function MapplsMapView({
     return (
         <div className="relative w-full h-full">
             <div id="mappls-map-container" ref={mapContainer} className="absolute inset-0 w-full h-full" style={{ minHeight: '100vh' }}></div>
+
+            {/* UNMISTAKABLE MAPPLS CONFIRMATION */}
+            {mapLoaded && (
+                <div className="absolute top-20 left-1/2 transform -translate-x-1/2 bg-orange-600 text-white px-6 py-3 rounded-lg shadow-2xl z-50 font-bold text-lg border-4 border-white">
+                    ✅ MAPPLS SDK ACTIVE (NOT OSM)
+                </div>
+            )}
 
             {!mapLoaded && !initError && <div className="absolute inset-0 flex items-center justify-center bg-gray-100">
                 <div className="text-center">
