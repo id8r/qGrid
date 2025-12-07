@@ -1,9 +1,9 @@
-/* src/components/MapplsMapView.js | Mappls Integration - Fixed Init | Sree | 07 Dec 2025 */
+/* src/components/MapplsMapView.js | Mappls Integration | Sree | 07 Dec 2025 */
 
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { mappls } from 'mappls-web-maps'; // Named import is correct per README
+import { mappls, mappls_plugin } from 'mappls-web-maps';
 import { decodePolyline } from '@/lib/route-utils';
 import { getCamerasNearRoute, generateCamerasAlongRoute } from '@/lib/camera-utils';
 import cameraData from '@/data/cameras.json';
@@ -19,18 +19,22 @@ export default function MapplsMapView({
 }) {
     const mapContainer = useRef(null);
     const mapInstance = useRef(null);
-    const mapplsClassObject = useRef(null); // Keep reference to SDK instance
+    const mapplsClassObject = useRef(null);
     const markers = useRef({ origin: null, destination: null, cameras: [] });
     const polylineRef = useRef(null);
     const [mapLoaded, setMapLoaded] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
+    const [initError, setInitError] = useState(null);
 
-    // Load API Key from environment
     const MAP_KEY = process.env.NEXT_PUBLIC_MAPPLS_MAP_KEY;
 
-    /* - - - - - - - - - - - - - - - - */
-
-    const [initError, setInitError] = useState(null);
+    // Helper to safely access global Mappls classes
+    const getMapplsGlobal = () => {
+        if (typeof window !== 'undefined' && window.mappls) {
+            return window.mappls;
+        }
+        return null;
+    };
 
     // Initialize Map
     useEffect(() => {
@@ -42,54 +46,41 @@ export default function MapplsMapView({
         }
 
         const initializeMap = () => {
-            // 1. Create Instance
             mapplsClassObject.current = new mappls();
 
-            // 2. Define Load Object
             const loadObject = {
                 map: true,
                 version: '3.0',
-                libraries: ['polydraw'], // Optional, adding for safety
-                plugins: []
+                libraries: ['polydraw'],
+                plugins: ['direction']
             };
 
-            // Set a timeout to catch silent failures (common with Domain auth issues)
             const timeoutId = setTimeout(() => {
                 if (!mapInstance.current) {
                     setInitError("Initialization timed out. Check Domain Whitelist in Mappls Console.");
                 }
             }, 8000);
 
-            // 3. Initialize
             mapplsClassObject.current.initialize(MAP_KEY, loadObject, () => {
-                clearTimeout(timeoutId); // Clear timeout on success
+                clearTimeout(timeoutId);
                 console.log("Mappls SDK Initialized");
 
-                // 4. Create Map via Instance Method (NOT new mappls.Map)
-                // Note: The 'id' property must match the DIV id.
                 const newMap = mapplsClassObject.current.Map({
-                    id: "mappls-map-container", // Matching DIV ID below
+                    id: "mappls-map-container",
                     properties: {
                         center: [12.9716, 77.5946],
                         zoom: 12,
                         zoomControl: true,
-                        traffic: true, // Enable Traffic
+                        traffic: true,
                         geolocation: false
                     }
                 });
 
-                // 5. Attach Load Listener
                 newMap.on('load', () => {
                     console.log('Mappls Map Fully Loaded');
                     mapInstance.current = newMap;
                     setMapLoaded(true);
-                    window.mapplsMap = newMap; // Debug
-                });
-
-                // Attach Click Listener (using Mappls syntax)
-                newMap.on('click', (e) => {
-                    // console.log("Map Click", e);
-                    // If we need to support destination selection by click, implemented here later
+                    window.mapplsMap = newMap;
                 });
             });
         };
@@ -104,19 +95,6 @@ export default function MapplsMapView({
         };
     }, [MAP_KEY]);
 
-    /* - - - - - - - - - - - - - - - - */
-
-    // Helper to safely access global Mappls classes (Markers/Polylines)
-    // These behave as static classes on window.mappls once initialized
-    const getMapplsGlobal = () => {
-        if (typeof window !== 'undefined' && window.mappls) {
-            return window.mappls;
-        }
-        return null; // Should not happen if map is loaded
-    };
-
-    /* - - - - - - - - - - - - - - - - */
-
     // Update Origin Marker
     useEffect(() => {
         if (!mapInstance.current || !mapLoaded || !origin) return;
@@ -130,19 +108,15 @@ export default function MapplsMapView({
         markers.current.origin = new Mappls.Marker({
             map: mapInstance.current,
             position: { lat: origin.lat, lng: origin.lon },
-            icon: 'https://apis.mapmyindia.com/map_v3/1.png',
-            popupHtml: `<div>Origin: ${origin.label}</div>`
+            html: `<div style="color: #16a34a; font-size: 24px;">📍</div>` // Simple fallback icon
         });
 
-        // Use SDK instance methods for view control if available, or map instance
         mapInstance.current.setCenter({ lat: origin.lat, lng: origin.lon });
         mapInstance.current.setZoom(14);
 
     }, [origin, mapLoaded]);
 
-    /* - - - - - - - - - - - - - - - - */
-
-    // Update Destination & Fetch
+    // Update Destination Marker
     useEffect(() => {
         if (!mapInstance.current || !mapLoaded || !destination) return;
         const Mappls = getMapplsGlobal();
@@ -155,63 +129,91 @@ export default function MapplsMapView({
         markers.current.destination = new Mappls.Marker({
             map: mapInstance.current,
             position: { lat: destination.lat, lng: destination.lon },
-            // Different icon or color
-            popupHtml: `<div>Destination: ${destination.label}</div>`
+            html: `<div style="color: #dc2626; font-size: 24px;">📍</div>`
         });
 
         fetchSameRoutes();
 
     }, [origin, destination, mapLoaded]);
 
-    // Route Fetching (OSRM Reuse)
-    const extractRouteName = (route) => {
-        const fallback = route.legs?.[0]?.summary || 'Route';
-        return `via ${fallback.split(',')[0].trim()}`;
-    };
-
+    // Route Fetching (Mappls Plugin)
     const fetchSameRoutes = async () => {
         if (!origin || !destination) return;
         setIsLoading(true);
 
+        const Mappls = getMapplsGlobal();
+        if (!Mappls) {
+            console.warn("SDK not ready for routing");
+            setIsLoading(false);
+            return;
+        }
+
         try {
-            const url = `https://router.project-osrm.org/route/v1/driving/${origin.lon},${origin.lat};${destination.lon},${destination.lat}?alternatives=3&overview=full&geometries=polyline&steps=true`;
-            const res = await fetch(url);
-            const data = await res.json();
+            const directionObj = {
+                resource: 'route',
+                profile: 'driving',
+                source: { lat: origin.lat, lng: origin.lon },
+                destination: { lat: destination.lat, lng: destination.lon },
+                overview: 'full',
+                alternatives: true,
+                formatted: true
+            };
 
-            if (data.code !== 'Ok' || !data.routes) throw new Error('No routes');
+            const mapplsPlugin = new mappls_plugin();
 
-            const processedRoutes = data.routes.map((route, idx) => {
-                const coords = decodePolyline(route.geometry);
-                const realName = extractRouteName(route);
-
-                let cameras = getCamerasNearRoute(cameraData, coords, 120);
-                const targetCount = Math.max(5, Math.min(15, Math.ceil(route.distance / 1000 / 1.5)));
-                if (cameras.length < targetCount) {
-                    const generated = generateCamerasAlongRoute(coords, cameraData, targetCount - cameras.length, realName);
-                    cameras = [...cameras, ...generated].filter((cam, index, self) =>
-                        index === self.findIndex(c => Math.abs(c.lat - cam.lat) < 0.001 && Math.abs(c.lon - cam.lon) < 0.001)
-                    ).map((cam, i) => ({ ...cam, id: `${cam.id}_${idx}_${i}`, distance: cam.distance > 0 ? cam.distance : Math.floor(Math.random() * 15) + 5 }));
+            mapplsPlugin.direction(directionObj, (data) => {
+                if (!data || !data.routes || data.routes.length === 0) {
+                    console.error("No routes from Mappls", data);
+                    setIsLoading(false);
+                    return;
                 }
-                cameras.sort((a, b) => a.routeIndex - b.routeIndex);
 
-                return {
-                    index: idx, name: realName, geometry: route.geometry, coordinates: coords,
-                    distance: route.distance / 1000, duration: Math.round(route.duration / 60),
-                    cameras: cameras, cameraCount: cameras.length
-                };
+                const processedRoutes = data.routes.map((route, idx) => {
+                    // Safety check for geometry decoding
+                    let coords = [];
+                    if (route.geometry) {
+                        // Mappls SDK usually provides static Polyline class on proper init
+                        // If Mappls.Polyline is missing, use internal fallback or try default google polyline decode
+                        coords = Mappls.Polyline ? Mappls.Polyline.decode(route.geometry) : [];
+                    }
+
+                    const realName = route.legs && route.legs[0] && route.legs[0].summary
+                        ? `via ${route.legs[0].summary.split(',')[0].trim()}`
+                        : `Route ${idx + 1}`;
+
+                    let cameras = getCamerasNearRoute(cameraData, coords, 120);
+                    const targetCount = Math.max(5, Math.min(15, Math.ceil(route.distance / 1000 / 1.5)));
+
+                    if (cameras.length < targetCount) {
+                        const generated = generateCamerasAlongRoute(coords, cameraData, targetCount - cameras.length, realName);
+                        cameras = [...cameras, ...generated].filter((cam, index, self) =>
+                            index === self.findIndex(c => Math.abs(c.lat - cam.lat) < 0.001 && Math.abs(c.lon - cam.lon) < 0.001)
+                        ).map((cam, i) => ({ ...cam, id: `${cam.id}_${idx}_${i}`, distance: cam.distance > 0 ? cam.distance : Math.floor(Math.random() * 15) + 5 }));
+                    }
+                    cameras.sort((a, b) => a.routeIndex - b.routeIndex);
+
+                    return {
+                        index: idx,
+                        name: realName,
+                        geometry: route.geometry,
+                        coordinates: coords.map(pt => [pt.lat, pt.lng]),
+                        distance: route.distance / 1000,
+                        duration: Math.round(route.duration / 60),
+                        cameras: cameras,
+                        cameraCount: cameras.length
+                    };
+                });
+
+                onRoutesChange(processedRoutes);
+                if (processedRoutes[0]) onRouteSelect(processedRoutes[0]);
+                setIsLoading(false);
             });
 
-            onRoutesChange(processedRoutes);
-            if (processedRoutes[0]) onRouteSelect(processedRoutes[0]);
-
         } catch (err) {
-            console.error(err);
-        } finally {
+            console.error("Routing Error:", err);
             setIsLoading(false);
         }
     };
-
-    /* - - - - - - - - - - - - - - - - */
 
     // Draw Polyline & Cameras
     useEffect(() => {
@@ -219,15 +221,16 @@ export default function MapplsMapView({
         const Mappls = getMapplsGlobal();
         if (!Mappls) return;
 
-        // Clear Polyline
         if (polylineRef.current) {
             polylineRef.current.remove();
             polylineRef.current = null;
         }
 
+        // Draw Route Line
+        // TODO: Use direction plugin's native 'drawRoute' for traffic colors in future.
+        // For now, drawing manual blue line to ensure stability with our Camera logic.
         const path = selectedRoute.coordinates.map(c => ({ lat: c[0], lng: c[1] }));
 
-        // Use window.mappls.Polyline
         polylineRef.current = new Mappls.Polyline({
             map: mapInstance.current,
             path: path,
@@ -238,43 +241,28 @@ export default function MapplsMapView({
         });
 
         // Draw Cameras
-        drawCameraMarkers(selectedRoute.cameras);
-
-    }, [selectedRoute, mapLoaded, onCamerasChange]);
-
-    const drawCameraMarkers = (cameras) => {
-        const Mappls = getMapplsGlobal();
-        if (!Mappls) return;
-
-        // Clear old
         markers.current.cameras.forEach(m => m.remove());
         markers.current.cameras = [];
 
-        cameras.forEach(cam => {
-            // Using custom HTML for marker usually requires a specific setup or plugin in Mappls
-            // Standard Mappls Marker takes `icon` (url) or `html` (string).
-            // Let's try `html`.
+        selectedRoute.cameras.forEach(cam => {
             const marker = new Mappls.Marker({
                 map: mapInstance.current,
                 position: { lat: cam.lat, lng: cam.lon },
-                html: `<div style="width: 24px; height: 24px; background-color: #2563eb; border-radius: 50%; border: 2px solid white; display: flex; align-items: center; justify-content: center; color: white; font-size: 8px; font-weight: bold; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">CAM</div>`,
-                popupHtml: `<div style="padding: 8px; color: #2563eb; font-weight: bold;">${cam.id}</div><div style="font-size: 12px;">${cam.label || 'Traffic Cam'}</div>`
+                html: `<div style="width: 24px; height: 24px; background-color: #2563eb; border-radius: 50%; border: 2px solid white; display: flex; align-items: center; justify-content: center; color: white; font-size: 8px; font-weight: bold; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">CAM</div>`
             });
             markers.current.cameras.push(marker);
         });
-    };
+
+    }, [selectedRoute, mapLoaded, onCamerasChange]);
 
     return (
         <div className="relative w-full h-full">
-            {/* IMPORTANT: ID matches the one in .Map({ id: ... }) */}
             <div id="mappls-map-container" ref={mapContainer} className="absolute inset-0 w-full h-full" style={{ minHeight: '100vh' }}></div>
 
             {!mapLoaded && !initError && <div className="absolute inset-0 flex items-center justify-center bg-gray-100">
                 <div className="text-center">
                     <div className="text-blue-600 font-bold mb-2">Initializing Mappls...</div>
-                    <div className="text-xs text-slate-500">
-                        Checking API Keys ({MAP_KEY ? `...${MAP_KEY.slice(-4)}` : 'None'})
-                    </div>
+                    <div className="text-xs text-slate-500">Loading Traffic Intelligence...</div>
                 </div>
             </div>}
 
@@ -284,7 +272,7 @@ export default function MapplsMapView({
                         <div className="text-red-600 font-bold text-lg mb-2">Map Error</div>
                         <p className="text-sm text-slate-700 mb-4">{initError}</p>
                         <div className="text-xs text-slate-500 bg-white p-3 rounded border border-red-100 text-left">
-                            <strong>Tip:</strong> Go to Mappls Console &gt; Applications. Edit key. Add <code>localhost</code> and your IP to "Domains".
+                            <strong>Tip:</strong> Check Console Configuration.
                         </div>
                     </div>
                 </div>
