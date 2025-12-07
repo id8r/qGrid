@@ -150,6 +150,7 @@ export default function MapplsMapView({
 
         try {
             const directionObj = {
+                map: mapInstance.current, // Auto-draw traffic line on map
                 resource: 'route_traffic', // Explicitly request Traffic data
                 profile: 'driving',
                 source: { lat: origin.lat, lng: origin.lon },
@@ -168,11 +169,13 @@ export default function MapplsMapView({
                     return;
                 }
 
-                console.log("🚦 MAPPLS TRAFFIC DATA VERIFICATION 🚦");
-                console.log("Source: Mappls Direction API");
-                console.log("Traffic Info:", data.routes[0].legs[0].annotation || "Included in geometry");
-                console.log("Full Response:", data);
-                console.log("---------------------------------------");
+                console.log("🚦 MAPPLS TRAFFIC ACTIVE - NATIVE RENDERING 🚦");
+
+                // Remove manual polyline if any existed from previous verifying
+                if (polylineRef.current) {
+                    polylineRef.current.remove();
+                    polylineRef.current = null;
+                }
 
                 const processedRoutes = data.routes.map((route, idx) => {
                     // Safety check for geometry decoding
@@ -221,32 +224,20 @@ export default function MapplsMapView({
         }
     };
 
-    // Draw Polyline & Cameras
+    // Draw Cameras Only (Route is auto-drawn by Plugin with Traffic)
     useEffect(() => {
         if (!mapInstance.current || !selectedRoute || !mapLoaded) return;
         const Mappls = getMapplsGlobal();
         if (!Mappls) return;
 
+        // Clear Polyline if exists (legacy cleanup)
         if (polylineRef.current) {
             polylineRef.current.remove();
             polylineRef.current = null;
         }
 
-        // Draw Route Line
-        // TODO: Use direction plugin's native 'drawRoute' for traffic colors in future.
-        // For now, drawing manual blue line to ensure stability with our Camera logic.
-        const path = selectedRoute.coordinates.map(c => ({ lat: c[0], lng: c[1] }));
-
-        console.log("🎨 DRAWING MAGENTA ROUTE FOR VERIFICATION - " + new Date().toISOString());
-
-        polylineRef.current = new Mappls.Polyline({
-            map: mapInstance.current,
-            path: path,
-            strokeColor: '#ff00ff', // MAGENTA for Verification
-            strokeOpacity: 0.9,
-            strokeWeight: 8,
-            fitbounds: true
-        });
+        // Draw Multi-colored traffic line? 
+        // Plugin handles it via 'map: mapInstance.current' in directionObj.
 
         // Draw Cameras
         markers.current.cameras.forEach(m => m.remove());
