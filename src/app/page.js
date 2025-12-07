@@ -8,9 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Camera, Navigation, ArrowLeftRight, X, MapPin, Eye } from 'lucide-react';
 
-const MapView = dynamic(() => import('@/components/MapView'), {
+const MapView = dynamic(() => import('@/components/MapplsMapView'), {
   ssr: false,
-  loading: () => <div className="w-full h-full bg-slate-100 flex items-center justify-center">Loading map...</div>
+  loading: () => <div className="w-full h-full bg-slate-100 flex items-center justify-center">Loading Mappls Traffic...</div>
 });
 
 export default function RouteEyePage() {
