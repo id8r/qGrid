@@ -1,4 +1,4 @@
-// API route for Mappls routing
+// API route for routing using OSRM - temporary fallback
 export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const start = searchParams.get('start');
@@ -8,11 +8,9 @@ export async function GET(request) {
         return Response.json({ error: 'Start and end required' }, { status: 400 });
     }
 
-    const MAP_KEY = process.env.NEXT_PUBLIC_MAPPLS_MAP_KEY;
-
     try {
-        // Use Mappls Direction API
-        const url = `https://apis.mappls.com/advancedmaps/v1/${MAP_KEY}/route_adv/driving/${start};${end}?geometries=polyline&overview=full&steps=true&alternatives=true`;
+        // Use OSRM (free, no API key needed)
+        const url = `https://router.project-osrm.org/route/v1/driving/${start};${end}?alternatives=true&overview=full&geometries=polyline&steps=true`;
 
         const response = await fetch(url);
         const data = await response.json();
