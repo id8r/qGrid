@@ -190,8 +190,9 @@ export default function RouteEyeWithMappls() {
         console.log('Searching routes...', { origin, destination });
 
         try {
-            const start = `${origin.lat},${origin.lng}`;
-            const end = `${destination.lat},${destination.lng}`;
+            // OSRM expects lng,lat format
+            const start = `${origin.lng},${origin.lat}`;
+            const end = `${destination.lng},${destination.lat}`;
 
             const response = await fetch(`/api/route?start=${start}&end=${end}`);
             const data = await response.json();
@@ -275,7 +276,7 @@ export default function RouteEyeWithMappls() {
                                 placeholder="Enter starting point..."
                                 value={originQuery}
                                 onChange={(e) => setOriginQuery(e.target.value)}
-                                onFocus={() => originSuggestions.length > 0 && setShowOriginDropdown(true)}
+                                onBlur={() => setTimeout(() => setShowOriginDropdown(false), 200)}
                                 className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                             />
 
@@ -306,7 +307,7 @@ export default function RouteEyeWithMappls() {
                                 placeholder="Enter destination..."
                                 value={destQuery}
                                 onChange={(e) => setDestQuery(e.target.value)}
-                                onFocus={() => destSuggestions.length > 0 && setShowDestDropdown(true)}
+                                onBlur={() => setTimeout(() => setShowDestDropdown(false), 200)}
                                 className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                             />
 
