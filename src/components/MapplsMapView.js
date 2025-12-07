@@ -150,7 +150,7 @@ export default function MapplsMapView({
 
         try {
             const directionObj = {
-                resource: 'route',
+                resource: 'route_traffic', // Explicitly request Traffic data
                 profile: 'driving',
                 source: { lat: origin.lat, lng: origin.lon },
                 destination: { lat: destination.lat, lng: destination.lon },
@@ -167,6 +167,12 @@ export default function MapplsMapView({
                     setIsLoading(false);
                     return;
                 }
+
+                console.log("🚦 MAPPLS TRAFFIC DATA VERIFICATION 🚦");
+                console.log("Source: Mappls Direction API");
+                console.log("Traffic Info:", data.routes[0].legs[0].annotation || "Included in geometry");
+                console.log("Full Response:", data);
+                console.log("---------------------------------------");
 
                 const processedRoutes = data.routes.map((route, idx) => {
                     // Safety check for geometry decoding
