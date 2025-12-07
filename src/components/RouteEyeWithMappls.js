@@ -7,8 +7,22 @@ export default function RouteEyeWithMappls() {
     const containerRef = useRef(null);
     const mapRef = useRef(null);
     const [mapReady, setMapReady] = useState(false);
-    const [origin, setOrigin] = useState('');
-    const [destination, setDestination] = useState('');
+
+    // Search state
+    const [originQuery, setOriginQuery] = useState('');
+    const [destQuery, setDestQuery] = useState('');
+    const [originSuggestions, setOriginSuggestions] = useState([]);
+    const [destSuggestions, setDestSuggestions] = useState([]);
+    const [showOriginDropdown, setShowOriginDropdown] = useState(false);
+    const [showDestDropdown, setShowDestDropdown] = useState(false);
+
+    // Selected locations
+    const [origin, setOrigin] = useState(null);
+    const [destination, setDestination] = useState(null);
+
+    // Routes
+    const [routes, setRoutes] = useState([]);
+    const [selectedRoute, setSelectedRoute] = useState(null);
 
     const MAP_KEY = process.env.NEXT_PUBLIC_MAPPLS_MAP_KEY || '';
 
@@ -21,7 +35,7 @@ export default function RouteEyeWithMappls() {
 
         const sdkUrl = `https://apis.mappls.com/advancedmaps/api/${encodeURIComponent(
             MAP_KEY
-        )}/map_sdk?layer=vector&v=3.0`;
+        )}/map_sdk?layer=vector&v=3.0&plugin=search`;
 
         // Check if SDK already loaded
         if (window.mappls) {
@@ -37,7 +51,7 @@ export default function RouteEyeWithMappls() {
 
         script.onload = () => {
             console.log('✅ Mappls SDK loaded');
-            setTimeout(initMap, 200); // Small delay for SDK to fully initialize
+            setTimeout(initMap, 200);
         };
 
         script.onerror = (e) => {
@@ -53,21 +67,38 @@ export default function RouteEyeWithMappls() {
             }
 
             try {
-                // CRITICAL: Use correct constructor pattern from postmortem
-                // new mappls.Map("containerId", options)
                 const containerId = 'mappls-map-container';
                 if (containerRef.current) {
                     containerRef.current.id = containerId;
                 }
 
                 const mapInstance = new window.mappls.Map(containerId, {
-                    center: [77.5946, 12.9716], // [lng, lat] for Bangalore
+                    center: [77.5946, 12.9716],
                     zoom: 12,
                 });
 
                 mapRef.current = mapInstance;
                 setMapReady(true);
-                console.log('🗺️ Mappls map initialized successfully');
+                console.log('🗺️ Mappls map initialized');
+
+                // Get user location
+                if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(
+                        (position) => {
+                            const userLoc = {
+                                lat: position.coords.latitude,
+                                lng: position.coords.longitude,
+                            };
+                            mapInstance.setCenter([userLoc.lng, userLoc.lat]);
+                            mapInstance.setZoom(14);
+                            setOriginQuery('Your Location');
+                            setOrigin(userLoc);
+                        },
+                        (error) => {
+                            console.warn('Geolocation error:', error);
+                        }
+                    );
+                }
             } catch (err) {
                 console.error('Map initialization error:', err);
             }
@@ -80,9 +111,110 @@ export default function RouteEyeWithMappls() {
         };
     }, [MAP_KEY]);
 
+    // Autosuggest search
+    const searchLocation = async (query, isOrigin) => {
+        if (!query || query.length < 2 || !window.mappls) return;
+
+        try {
+            // Use Mappls Autosuggest
+            const options = {
+                query: query,
+                location: [77.5946, 12.9716], // Bias to Bangalore
+            };
+
+            // Call Mappls search plugin
+            if (window.mappls.search) {
+                window.mappls.search(options, (data) => {
+                    if (data && data.suggestedLocations) {
+                        const suggestions = data.suggestedLocations.map(loc => ({
+                            label: loc.placeName || loc.placeAddress,
+                            lat: loc.latitude,
+                            lng: loc.longitude,
+                            eLoc: loc.eLoc,
+                        }));
+
+                        if (isOrigin) {
+                            setOriginSuggestions(suggestions);
+                            setShowOriginDropdown(true);
+                        } else {
+                            setDestSuggestions(suggestions);
+                            setShowDestDropdown(true);
+                        }
+                    }
+                });
+            }
+        } catch (err) {
+            console.error('Search error:', err);
+        }
+    };
+
+    // Debounced search
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            if (originQuery && originQuery !== 'Your Location') {
+                searchLocation(originQuery, true);
+            }
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [originQuery]);
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            if (destQuery) {
+                searchLocation(destQuery, false);
+            }
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [destQuery]);
+
+    // Select location
+    const selectOrigin = (suggestion) => {
+        setOrigin({ lat: suggestion.lat, lng: suggestion.lng });
+        setOriginQuery(suggestion.label);
+        setShowOriginDropdown(false);
+
+        if (mapRef.current) {
+            mapRef.current.setCenter([suggestion.lng, suggestion.lat]);
+            mapRef.current.setZoom(14);
+        }
+    };
+
+    const selectDestination = (suggestion) => {
+        setDestination({ lat: suggestion.lat, lng: suggestion.lng });
+        setDestQuery(suggestion.label);
+        setShowDestDropdown(false);
+    };
+
+    // Search routes
     const handleSearch = () => {
-        console.log('Search:', { origin, destination });
-        // TODO: Implement Mappls geocoding and routing
+        if (!origin || !destination || !window.mappls) {
+            console.warn('Missing origin/destination or SDK');
+            return;
+        }
+
+        console.log('Searching routes...', { origin, destination });
+
+        // Use Mappls Direction API
+        const directionOptions = {
+            map: mapRef.current,
+            start: `${origin.lat},${origin.lng}`,
+            end: `${destination.lat},${destination.lng}`,
+            resource: 'route_traffic',
+            profile: 'driving',
+            alternatives: true,
+        };
+
+        if (window.mappls.direction) {
+            window.mappls.direction(directionOptions, (data) => {
+                console.log('Route data:', data);
+                if (data && data.routes) {
+                    setRoutes(data.routes);
+                    if (data.routes[0]) {
+                        setSelectedRoute(data.routes[0]);
+                    }
+                }
+            });
+        }
     };
 
     return (
@@ -120,31 +252,65 @@ export default function RouteEyeWithMappls() {
                 <div className="absolute top-4 left-4 bg-white rounded-xl shadow-2xl p-4 w-96 z-20">
                     <div className="space-y-3">
                         {/* Origin Input */}
-                        <div>
+                        <div className="relative">
                             <label className="text-xs font-semibold text-slate-700 mb-1 block">
                                 Origin
                             </label>
                             <input
                                 type="text"
                                 placeholder="Enter starting point..."
-                                value={origin}
-                                onChange={(e) => setOrigin(e.target.value)}
+                                value={originQuery}
+                                onChange={(e) => setOriginQuery(e.target.value)}
+                                onFocus={() => originSuggestions.length > 0 && setShowOriginDropdown(true)}
                                 className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                             />
+
+                            {/* Origin Dropdown */}
+                            {showOriginDropdown && originSuggestions.length > 0 && (
+                                <div className="absolute top-full mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-xl z-30 max-h-60 overflow-y-auto">
+                                    {originSuggestions.map((suggestion, idx) => (
+                                        <button
+                                            key={idx}
+                                            onClick={() => selectOrigin(suggestion)}
+                                            className="w-full text-left px-3 py-2 text-sm border-b border-slate-100 last:border-0 hover:bg-blue-50"
+                                        >
+                                            <div className="font-medium text-slate-900">{suggestion.label.split(',')[0]}</div>
+                                            <div className="text-xs text-slate-500 truncate">{suggestion.label}</div>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
                         {/* Destination Input */}
-                        <div>
+                        <div className="relative">
                             <label className="text-xs font-semibold text-slate-700 mb-1 block">
                                 Destination
                             </label>
                             <input
                                 type="text"
                                 placeholder="Enter destination..."
-                                value={destination}
-                                onChange={(e) => setDestination(e.target.value)}
+                                value={destQuery}
+                                onChange={(e) => setDestQuery(e.target.value)}
+                                onFocus={() => destSuggestions.length > 0 && setShowDestDropdown(true)}
                                 className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                             />
+
+                            {/* Destination Dropdown */}
+                            {showDestDropdown && destSuggestions.length > 0 && (
+                                <div className="absolute top-full mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-xl z-30 max-h-60 overflow-y-auto">
+                                    {destSuggestions.map((suggestion, idx) => (
+                                        <button
+                                            key={idx}
+                                            onClick={() => selectDestination(suggestion)}
+                                            className="w-full text-left px-3 py-2 text-sm border-b border-slate-100 last:border-0 hover:bg-blue-50"
+                                        >
+                                            <div className="font-medium text-slate-900">{suggestion.label.split(',')[0]}</div>
+                                            <div className="text-xs text-slate-500 truncate">{suggestion.label}</div>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
                         {/* Search Button */}
