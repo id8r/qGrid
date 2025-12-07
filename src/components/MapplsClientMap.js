@@ -2,285 +2,395 @@
 
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 /**
- * MapplsClientMap - stable, minimal, and defensive
+ * MapControls - From/To inputs with type-ahead (Mappls Search) and a Go button.
  *
- * - Loads Mappls SDK from apis.mappls.com loader
- * - Uses lowercase global: window.mappls
- * - Instantiates with new mappls.Map("containerId", options)
- * - Provides simple drawRoute(origin, destination) that draws a straight LineString
- *   and places origin/destination markers.
+ * Behavior:
+ * - Type in From/To fields; type-ahead suggestions appear (debounced).
+ * - Selecting a suggestion sets the lat/lng for that field.
+ * - Swap button swaps origin/destination values.
+ * - Go button invokes onGo({ origin, destination }) with objects { lat, lng, label }.
  *
- * Notes:
- * - origin/destination format: { lat: number, lng: number } or null
- * - Set NEXT_PUBLIC_MAPPLS_MAP_KEY in .env.local to your working Web SDK key
+ * Notes on Search API:
+ * - This component attempts client-side search requests against Mappls Search endpoint.
+ * - It uses NEXT_PUBLIC_MAPPLS_MAP_KEY as access_token (public key). This works when the key
+ *   is a Web SDK / Search-allowed key and your domain is whitelisted.
+ * - If you prefer server-side proxy for search (recommended for production), replace fetchUrl
+ *   to point to your /api/search route.
+ *
+ * Props:
+ * - initialOrigin: { lat, lng, label } | null
+ * - initialDestination: { lat, lng, label } | null
+ * - onGo: function({ origin, destination }) - called when Go clicked
  */
 
-export default function MapplsClientMap({ origin = null, destination = null, mapKey }) {
-  const containerRef = useRef(null);
-  const mapRef = useRef(null);
-  const markersRef = useRef({ origin: null, destination: null });
-  const [status, setStatus] = useState('init');
+export default function MapControls({ initialOrigin = null, initialDestination = null, onGo }) {
+  const [originQuery, setOriginQuery] = useState(initialOrigin?.label || '');
+  const [destinationQuery, setDestinationQuery] = useState(initialDestination?.label || '');
+  const [originSelection, setOriginSelection] = useState(initialOrigin || null);
+  const [destinationSelection, setDestinationSelection] = useState(initialDestination || null);
 
-  const effectiveKey =
-    mapKey || (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_MAPPLS_MAP_KEY) || '';
+  const [suggestions, setSuggestions] = useState([]); // shared suggestions for active field
+  const [activeField, setActiveField] = useState(null); // 'origin' | 'destination' | null
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
 
-  // initialize SDK + map once
+  const key = typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_MAPPLS_MAP_KEY : '';
+  const abortCtrlRef = useRef(null);
+  const debounceRef = useRef(null);
+
+  const MIN_CHARS = 2;
+
   useEffect(() => {
-    if (!containerRef.current) {
-      setStatus('no-container');
-      return;
+    // sync initial props into state if provided later
+    if (initialOrigin) {
+      setOriginSelection(initialOrigin);
+      setOriginQuery(initialOrigin.label || `${initialOrigin.lat},${initialOrigin.lng}`);
     }
-    if (!effectiveKey) {
-      setStatus('missing-key');
-      console.warn('MapplsClientMap: NEXT_PUBLIC_MAPPLS_MAP_KEY not set');
-      return;
+    if (initialDestination) {
+      setDestinationSelection(initialDestination);
+      setDestinationQuery(initialDestination.label || `${initialDestination.lat},${initialDestination.lng}`);
     }
+  }, [initialOrigin, initialDestination]);
 
-    setStatus('loading-sdk');
+  const fetchSuggestions = useCallback(
+    async (q) => {
+      setError(null);
+      if (!q || q.length < MIN_CHARS) {
+        setSuggestions([]);
+        return;
+      }
+      if (!key) {
+        setError('Search key missing (NEXT_PUBLIC_MAPPLS_MAP_KEY)');
+        return;
+      }
 
-    const sdkUrl = `https://apis.mappls.com/advancedmaps/api/${encodeURIComponent(
-      effectiveKey
-    )}/map_sdk?layer=vector&v=3.0`;
+      // cancel previous
+      if (abortCtrlRef.current) {
+        try { abortCtrlRef.current.abort(); } catch (e) {}
+      }
+      const ac = new AbortController();
+      abortCtrlRef.current = ac;
+      setLoading(true);
 
-    // avoid duplicate injection
-    if (document.querySelector(`script[data-mappls-loader][src="${sdkUrl}"]`)) {
-      setStatus('sdk-already-injected');
-      initMapIfReady();
-      return;
-    }
+      // Best-effort: use Mappls Search endpoint variant with access_token param.
+      // If your Mappls account expects `key=` or another path, replace this URL with your API proxy.
+      const url = `https://apis.mappls.com/advancedmaps/v1/search?query=${encodeURIComponent(
+        q
+      )}&access_token=${encodeURIComponent(key)}&type=place&limit=6`;
 
-    const s = document.createElement('script');
-    s.async = true;
-    s.setAttribute('data-mappls-loader', '1');
-    s.src = sdkUrl;
-
-    s.onload = () => {
-      setStatus('sdk-loaded');
-      initMapIfReady();
-    };
-    s.onerror = (e) => {
-      console.error('Mappls SDK load error', e);
-      setStatus('sdk-load-error');
-    };
-
-    document.head.appendChild(s);
-
-    function initMapIfReady() {
-      setTimeout(() => {
-        if (!window.mappls) {
-          console.warn('Mappls SDK loaded but window.mappls missing');
-          setStatus('sdk-no-global');
+      try {
+        const res = await fetch(url, { signal: ac.signal });
+        if (!res.ok) {
+          // try alternative param name (some accounts use access_token vs token)
+          if (res.status === 401 || res.status === 412) {
+            setError(`Search blocked (${res.status}). Check key & domain whitelist.`);
+          } else {
+            setError(`Search failed (${res.status})`);
+          }
+          setSuggestions([]);
+          setLoading(false);
           return;
         }
 
-        try {
-          const id = 'mappls-root-container';
-          if (containerRef.current && !containerRef.current.id) containerRef.current.id = id;
-
-          const opts = {
-            center: [77.5946, 12.9716],
-            zoom: 12,
-          };
-
-          const mp = window.mappls;
-          const mapInstance = new mp.Map(id, opts);
-          mapRef.current = mapInstance;
-          setStatus('map-ready');
-        } catch (err) {
-          console.error('Mappls init error', err);
-          setStatus('map-init-failed');
-        }
-      }, 150);
-    }
-
-    return () => {
-      try {
-        if (mapRef.current && typeof mapRef.current.remove === 'function') {
-          mapRef.current.remove();
-        }
-        // cleanup markers if any
-        ['origin', 'destination'].forEach((k) => {
-          try {
-            if (markersRef.current[k] && typeof markersRef.current[k].remove === 'function') {
-              markersRef.current[k].remove();
+        const data = await res.json();
+        // Response shape may vary by Mappls version.
+        // Try to normalize common shapes into { label, lat, lng, raw } array.
+        let items = [];
+        if (Array.isArray(data?.results) && data.results.length) {
+          // some Mappls endpoints return { results: [ { geometry: { lat, lng } ... } ] }
+          items = data.results.map((r) => {
+            const label = r.place_name || r.name || r.label || r.formatted_address || r.address || JSON.stringify(r);
+            // geometry may be { lat, lng } or [lng, lat]
+            let lat = null,
+              lng = null;
+            if (r.geometry && typeof r.geometry === 'object') {
+              if (Array.isArray(r.geometry.coordinates)) {
+                lng = r.geometry.coordinates[0];
+                lat = r.geometry.coordinates[1];
+              } else {
+                lat = r.geometry.lat || r.geometry.latitude || null;
+                lng = r.geometry.lng || r.geometry.lon || r.geometry.longitude || null;
+              }
+            } else if (r.lat && r.lon) {
+              lat = r.lat;
+              lng = r.lon;
             }
-          } catch (e) {}
-        });
-      } catch (e) {}
-    };
-  }, [effectiveKey]);
-
-  // When origin/destination change, update markers and route line
-  useEffect(() => {
-    if (!mapRef.current) return;
-    try {
-      updateMarkersAndRoute(origin, destination);
-    } catch (err) {
-      console.warn('updateMarkersAndRoute failed', err);
-    }
-  }, [origin, destination]);
-
-  // Helper: create or update origin/destination markers and draw simple LineString
-  function updateMarkersAndRoute(o, d) {
-    const map = mapRef.current;
-    if (!map) return;
-
-    // remove previous markers if present
-    ['origin', 'destination'].forEach((k) => {
-      if (markersRef.current[k]) {
-        try {
-          markersRef.current[k].remove();
-        } catch (e) {}
-        markersRef.current[k] = null;
-      }
-    });
-
-    // add markers if coords provided and Marker exists
-    if (window.mappls && typeof window.mappls.Marker === 'function') {
-      if (o) {
-        const el = document.createElement('div');
-        el.style.width = '14px';
-        el.style.height = '14px';
-        el.style.borderRadius = '50%';
-        el.style.background = '#ef4444';
-        el.style.boxShadow = '0 0 0 2px rgba(255,255,255,0.7)';
-        const m = new window.mappls.Marker(el).setLngLat([o.lng, o.lat]).addTo(map);
-        markersRef.current.origin = m;
-      }
-      if (d) {
-        const el2 = document.createElement('div');
-        el2.style.width = '14px';
-        el2.style.height = '14px';
-        el2.style.borderRadius = '50%';
-        el2.style.background = '#2563eb';
-        el2.style.boxShadow = '0 0 0 2px rgba(255,255,255,0.7)';
-        const m2 = new window.mappls.Marker(el2).setLngLat([d.lng, d.lat]).addTo(map);
-        markersRef.current.destination = m2;
-      }
-    }
-
-    // If Map supports addSource/getSource, draw geojson LineString; otherwise just fit view
-    try {
-      if (map.getSource && map.addSource) {
-        const features = [];
-        if (o) {
-          features.push({
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: [o.lng, o.lat] },
-            properties: { pointType: 'origin' },
+            return { label, lat, lng, raw: r };
           });
-        }
-        if (d) {
-          features.push({
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: [d.lng, d.lat] },
-            properties: { pointType: 'destination' },
+        } else if (Array.isArray(data)) {
+          items = data.map((r) => {
+            const label = r.place_name || r.name || r.label || JSON.stringify(r);
+            let lat = null,
+              lng = null;
+            if (r.geometry && Array.isArray(r.geometry.coordinates)) {
+              lng = r.geometry.coordinates[0];
+              lat = r.geometry.coordinates[1];
+            }
+            return { label, lat, lng, raw: r };
           });
-        }
-        if (o && d) {
-          features.push({
-            type: 'Feature',
-            geometry: { type: 'LineString', coordinates: [[o.lng, o.lat], [d.lng, d.lat]] },
-            properties: { title: 'Simple route' },
+        } else if (data?.features && Array.isArray(data.features)) {
+          items = data.features.map((f) => {
+            const label = f.properties?.label || f.properties?.name || f.place_name || f.properties?.html || f.properties?.address || JSON.stringify(f.properties || {});
+            let lng = null,
+              lat = null;
+            if (f.geometry && f.geometry.type === 'Point' && Array.isArray(f.geometry.coordinates)) {
+              lng = f.geometry.coordinates[0];
+              lat = f.geometry.coordinates[1];
+            }
+            return { label, lat, lng, raw: f };
           });
-        }
-        const geojson = { type: 'FeatureCollection', features };
-
-        if (map.getSource('route-src')) {
-          try {
-            map.getSource('route-src').setData(geojson);
-          } catch (e) {
-            // fallthrough to recreate source
-            try { map.removeLayer('route-line'); } catch (e) {}
-            try { map.removeLayer('route-points'); } catch (e) {}
-            try { map.removeSource('route-src'); } catch (e) {}
-            addRouteSourceAndLayers(map, geojson);
-          }
         } else {
-          addRouteSourceAndLayers(map, geojson);
+          // fallback: if no useful structure, try to find any candidates under data.response
+          items = [];
         }
-      } else {
-        // fallback: adjust center/fitBounds
-        if (o && d && typeof map.fitBounds === 'function') {
-          const bounds = [
-            [Math.min(o.lng, d.lng), Math.min(o.lat, d.lat)],
-            [Math.max(o.lng, d.lng), Math.max(o.lat, d.lat)],
-          ];
-          try { map.fitBounds(bounds, { padding: 60 }); } catch (e) {}
-        } else if (o && typeof map.setCenter === 'function') {
-          try { map.setCenter([o.lng, o.lat]); } catch (e) {}
-        } else if (d && typeof map.setCenter === 'function') {
-          try { map.setCenter([d.lng, d.lat]); } catch (e) {}
+
+        // Filter out items without coords
+        items = items.filter((it) => it && (it.lat !== null && it.lng !== null));
+
+        setSuggestions(items);
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          // ignore
+        } else {
+          setError('Search error');
+          setSuggestions([]);
         }
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      console.warn('Route drawing fallback triggered', err);
+    },
+    [key]
+  );
+
+  // Debounce logic: call fetchSuggestions after typing stops
+  useEffect(() => {
+    if (activeField === 'origin') {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        fetchSuggestions(originQuery);
+      }, 300);
     }
-  }
+    return () => clearTimeout(debounceRef.current);
+  }, [originQuery, activeField, fetchSuggestions]);
 
-  function addRouteSourceAndLayers(map, geojson) {
-    try {
-      map.addSource('route-src', { type: 'geojson', data: geojson });
-
-      // line layer
-      map.addLayer({
-        id: 'route-line',
-        type: 'line',
-        source: 'route-src',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#16a34a', 'line-width': 4 },
-        filter: ['==', '$type', 'LineString'],
-      });
-
-      // points layer
-      map.addLayer({
-        id: 'route-points',
-        type: 'circle',
-        source: 'route-src',
-        paint: {
-          'circle-radius': 7,
-          'circle-color': ['match', ['get', 'pointType'], 'origin', '#ef4444', 'destination', '#2563eb', '#fff'],
-          'circle-stroke-color': '#ffffff',
-          'circle-stroke-width': 2,
-        },
-        filter: ['==', '$type', 'Point'],
-      });
-    } catch (err) {
-      console.warn('addRouteSourceAndLayers failed', err);
+  useEffect(() => {
+    if (activeField === 'destination') {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        fetchSuggestions(destinationQuery);
+      }, 300);
     }
-  }
+    return () => clearTimeout(debounceRef.current);
+  }, [destinationQuery, activeField, fetchSuggestions]);
+
+  const onSelectSuggestion = (item) => {
+    if (!item) return;
+    const sel = { lat: Number(item.lat), lng: Number(item.lng), label: item.label, raw: item.raw || null };
+    if (activeField === 'origin') {
+      setOriginSelection(sel);
+      setOriginQuery(item.label || `${sel.lat},${sel.lng}`);
+    } else if (activeField === 'destination') {
+      setDestinationSelection(sel);
+      setDestinationQuery(item.label || `${sel.lat},${sel.lng}`);
+    }
+    // clear suggestions after select
+    setSuggestions([]);
+    setActiveField(null);
+  };
+
+  const onSwap = () => {
+    const o = originSelection;
+    const d = destinationSelection;
+    setOriginSelection(d);
+    setDestinationSelection(o);
+    setOriginQuery(d?.label || '');
+    setDestinationQuery(o?.label || '');
+  };
+
+  const onClear = () => {
+    setOriginSelection(null);
+    setDestinationSelection(null);
+    setOriginQuery('');
+    setDestinationQuery('');
+    setSuggestions([]);
+    setActiveField(null);
+  };
+
+  const handleGo = () => {
+    if (!originSelection || !destinationSelection) {
+      setError('Please select both origin and destination from suggestions.');
+      return;
+    }
+    setError(null);
+    if (typeof onGo === 'function') {
+      onGo({ origin: originSelection, destination: destinationSelection });
+    }
+  };
+
+  const renderSuggestions = () => {
+    if (!activeField) return null;
+    return (
+      <div style={styles.suggestions}>
+        {loading && <div style={styles.suggItem}>Searching…</div>}
+        {error && <div style={{ ...styles.suggItem, color: 'crimson' }}>{error}</div>}
+        {!loading && !error && suggestions.length === 0 && (
+          <div style={styles.suggItem}>No suggestions</div>
+        )}
+        {!loading &&
+          suggestions.map((s, i) => (
+            <div
+              key={i}
+              style={styles.suggItem}
+              onMouseDown={(e) => {
+                // onMouseDown to prevent input blur before click
+                e.preventDefault();
+                onSelectSuggestion(s);
+              }}
+            >
+              <div style={{ fontSize: 13, fontWeight: 600 }}>{s.label}</div>
+              <div style={{ fontSize: 12, color: '#666' }}>
+                {s.lat && s.lng ? `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}` : ''}
+              </div>
+            </div>
+          ))}
+      </div>
+    );
+  };
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
-      <div
-        ref={containerRef}
-        id="mappls-root-container"
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          left: 12,
-          top: 12,
-          zIndex: 70,
-          background: 'white',
-          padding: 8,
-          borderRadius: 8,
-          boxShadow: '0 6px 18px rgba(0,0,0,0.08)',
-          fontFamily: 'Inter, system-ui, Arial',
-        }}
-      >
-        <div style={{ fontSize: 13, fontWeight: 700 }}>Mappls</div>
-        <div style={{ fontSize: 12, marginTop: 6 }}>
-          Status: <strong>{status}</strong>
+    <div style={styles.container}>
+      <div style={styles.row}>
+        <div style={{ flex: 1, marginRight: 8 }}>
+          <label style={styles.label}>From</label>
+          <input
+            style={styles.input}
+            value={originQuery}
+            onChange={(e) => {
+              setOriginQuery(e.target.value);
+              setActiveField('origin');
+            }}
+            onFocus={() => {
+              setActiveField('origin');
+              // trigger suggestions for current value
+              if (originQuery && originQuery.length >= MIN_CHARS) fetchSuggestions(originQuery);
+            }}
+            placeholder="Type origin (e.g. Vidhana Soudha)"
+            aria-label="From"
+          />
+          {activeField === 'origin' && renderSuggestions()}
         </div>
+
+        <div style={{ width: 36, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <button
+            title="Swap origin & destination"
+            onClick={onSwap}
+            style={styles.swapButton}
+          >
+            ⇅
+          </button>
+        </div>
+
+        <div style={{ flex: 1, marginLeft: 8 }}>
+          <label style={styles.label}>To</label>
+          <input
+            style={styles.input}
+            value={destinationQuery}
+            onChange={(e) => {
+              setDestinationQuery(e.target.value);
+              setActiveField('destination');
+            }}
+            onFocus={() => {
+              setActiveField('destination');
+              if (destinationQuery && destinationQuery.length >= MIN_CHARS) fetchSuggestions(destinationQuery);
+            }}
+            placeholder="Type destination (e.g. Bangalore Airport)"
+            aria-label="To"
+          />
+          {activeField === 'destination' && renderSuggestions()}
+        </div>
+      </div>
+
+      <div style={styles.actionsRow}>
+        <button onClick={onClear} style={styles.secondaryButton}>Clear</button>
+        <div style={{ width: 12 }} />
+        <button onClick={handleGo} style={styles.primaryButton}>Go</button>
+      </div>
+
+      <div style={{ marginTop: 8, fontSize: 12, color: '#666' }}>
+        <div>Origin: {originSelection ? originSelection.label : '—'}</div>
+        <div>Destination: {destinationSelection ? destinationSelection.label : '—'}</div>
       </div>
     </div>
   );
 }
+
+const styles = {
+  container: {
+    width: 420,
+    maxWidth: 'calc(100vw - 32px)',
+    background: 'white',
+    padding: 12,
+    borderRadius: 8,
+    boxShadow: '0 8px 30px rgba(0,0,0,0.08)',
+    fontFamily: 'Inter, system-ui, Arial',
+  },
+  row: { display: 'flex', alignItems: 'flex-start', gap: 8 },
+  label: { display: 'block', fontSize: 12, color: '#333', marginBottom: 6 },
+  input: {
+    width: '100%',
+    padding: '8px 10px',
+    borderRadius: 8,
+    border: '1px solid #e5e7eb',
+    fontSize: 14,
+    boxSizing: 'border-box',
+  },
+  swapButton: {
+    background: '#f3f4f6',
+    border: '1px solid #e5e7eb',
+    padding: 8,
+    borderRadius: 8,
+    cursor: 'pointer',
+  },
+  actionsRow: { marginTop: 10, display: 'flex', justifyContent: 'flex-end' },
+  primaryButton: {
+    background: '#0ea5a4',
+    color: 'white',
+    padding: '8px 14px',
+    borderRadius: 8,
+    cursor: 'pointer',
+    border: 'none',
+    fontWeight: 700,
+  },
+  secondaryButton: {
+    background: '#fff',
+    color: '#374151',
+    padding: '8px 12px',
+    borderRadius: 8,
+    cursor: 'pointer',
+    border: '1px solid #e5e7eb',
+  },
+  suggestions: {
+    position: 'absolute',
+    marginTop: 6,
+    width: '100%',
+    maxHeight: 260,
+    overflow: 'auto',
+    background: 'white',
+    border: '1px solid #eee',
+    borderRadius: 8,
+    boxShadow: '0 10px 30px rgba(0,0,0,0.08)',
+    zIndex: 9999,
+  },
+  suggItem: {
+    padding: 10,
+    borderBottom: '1px solid #f3f4f6',
+    cursor: 'pointer',
+  },
+};
+
 /* - - - - - - - - - - - - - - - - */
 // // src/components/MapplsClientMap.js
 // 'use client';
