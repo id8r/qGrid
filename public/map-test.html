@@ -16,44 +16,35 @@
   <div id="map"></div>
 
   <script>
-    // Replace YOUR_KEY_HERE with the key you want to test (quick edit)
-    const KEY = 'd5121b039339a344dcc833b0c637cbeb';
-    if (!KEY) {
-      document.getElementById('s').innerText = 'MISSING_KEY';
-      throw new Error('Insert key into public/map-test.html and reload');
+  const KEY = 'd5121b039339a344dcc833b0c637cbeb';
+  const sdkUrl = 'https://sdk.mappls.com/map/sdk/web?v=3.0&libraries=polydraw&key=' + encodeURIComponent(KEY);
+  const s = document.createElement('script');
+  s.src = sdkUrl;
+  s.async = true;
+  s.onload = () => {
+    document.getElementById('s').innerText = 'SDK_LOADED';
+    const mp = window.mappls; // LOWERCASE mappls is the global
+    if (!mp) {
+      document.getElementById('s').innerText = 'SDK_NO_GLOBAL';
+      console.warn('mappls global not found');
+      return;
     }
+    const opts = { center: [77.5946, 12.9716], zoom: 12 };
+    try {
+      // IMPORTANT: pass container ID string first
+      new mp.Map('map', opts);
+      document.getElementById('s').innerText = 'MAP_OK';
+    } catch (e) {
+      document.getElementById('s').innerText = 'MAP_INIT_FAILED';
+      console.error('map init failed', e);
+    }
+  };
+  s.onerror = () => {
+    document.getElementById('s').innerText = 'SDK_LOAD_ERROR';
+    console.error('SDK load error (412/401 likely)');
+  };
+  document.head.appendChild(s);
+</script>
 
-    const sdkUrl = 'https://sdk.mappls.com/map/sdk/web?v=3.0&libraries=polydraw&key=' + encodeURIComponent(KEY);
-    const s = document.createElement('script');
-    s.src = sdkUrl;
-    s.async = true;
-    s.onload = () => {
-      document.getElementById('s').innerText = 'SDK_LOADED';
-      try {
-        const mp = window.mappls || window.Mappls;
-        if (!mp) {
-          document.getElementById('s').innerText = 'SDK_NO_GLOBAL';
-          console.warn('mappls global not found');
-          return;
-        }
-        const opts = { center: [77.5946, 12.9716], zoom: 12 };
-        try {
-          new mp.Map('map', opts);
-          document.getElementById('s').innerText = 'MAP_OK';
-        } catch (e) {
-          document.getElementById('s').innerText = 'MAP_INIT_FAILED';
-          console.error(e);
-        }
-      } catch (err) {
-        document.getElementById('s').innerText = 'MAP_ERROR';
-        console.error(err);
-      }
-    };
-    s.onerror = () => {
-      document.getElementById('s').innerText = 'SDK_LOAD_ERROR';
-      console.error('SDK load error (412/401 likely)');
-    };
-    document.head.appendChild(s);
-  </script>
 </body>
 </html>
