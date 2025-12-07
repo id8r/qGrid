@@ -111,37 +111,32 @@ export default function RouteEyeWithMappls() {
         };
     }, [MAP_KEY]);
 
-    // Autosuggest search
+    // Autosuggest search using REST API
     const searchLocation = async (query, isOrigin) => {
-        if (!query || query.length < 2 || !window.mappls) return;
+        if (!query || query.length < 2) return;
 
         try {
-            // Use Mappls Autosuggest
-            const options = {
-                query: query,
-                location: [77.5946, 12.9716], // Bias to Bangalore
-            };
+            // Use Mappls Autosuggest REST API
+            const url = `https://atlas.mappls.com/api/places/search/json?query=${encodeURIComponent(query)}&access_token=${MAP_KEY}`;
 
-            // Call Mappls search plugin
-            if (window.mappls.search) {
-                window.mappls.search(options, (data) => {
-                    if (data && data.suggestedLocations) {
-                        const suggestions = data.suggestedLocations.map(loc => ({
-                            label: loc.placeName || loc.placeAddress,
-                            lat: loc.latitude,
-                            lng: loc.longitude,
-                            eLoc: loc.eLoc,
-                        }));
+            const response = await fetch(url);
+            const data = await response.json();
 
-                        if (isOrigin) {
-                            setOriginSuggestions(suggestions);
-                            setShowOriginDropdown(true);
-                        } else {
-                            setDestSuggestions(suggestions);
-                            setShowDestDropdown(true);
-                        }
-                    }
-                });
+            if (data && data.suggestedLocations) {
+                const suggestions = data.suggestedLocations.map(loc => ({
+                    label: loc.placeName || loc.placeAddress,
+                    lat: parseFloat(loc.latitude),
+                    lng: parseFloat(loc.longitude),
+                    eLoc: loc.eLoc,
+                }));
+
+                if (isOrigin) {
+                    setOriginSuggestions(suggestions);
+                    setShowOriginDropdown(true);
+                } else {
+                    setDestSuggestions(suggestions);
+                    setShowDestDropdown(true);
+                }
             }
         } catch (err) {
             console.error('Search error:', err);
@@ -172,6 +167,7 @@ export default function RouteEyeWithMappls() {
         setOrigin({ lat: suggestion.lat, lng: suggestion.lng });
         setOriginQuery(suggestion.label);
         setShowOriginDropdown(false);
+        setOriginSuggestions([]);
 
         if (mapRef.current) {
             mapRef.current.setCenter([suggestion.lng, suggestion.lat]);
@@ -183,37 +179,41 @@ export default function RouteEyeWithMappls() {
         setDestination({ lat: suggestion.lat, lng: suggestion.lng });
         setDestQuery(suggestion.label);
         setShowDestDropdown(false);
+        setDestSuggestions([]);
     };
 
-    // Search routes
-    const handleSearch = () => {
-        if (!origin || !destination || !window.mappls) {
-            console.warn('Missing origin/destination or SDK');
+    // Search routes using REST API
+    const handleSearch = async () => {
+        if (!origin || !destination) {
+            console.warn('Missing origin/destination');
             return;
         }
 
         console.log('Searching routes...', { origin, destination });
 
-        // Use Mappls Direction API
-        const directionOptions = {
-            map: mapRef.current,
-            start: `${origin.lat},${origin.lng}`,
-            end: `${destination.lat},${destination.lng}`,
-            resource: 'route_traffic',
-            profile: 'driving',
-            alternatives: true,
-        };
+        try {
+            // Use Mappls Direction REST API
+            const url = `https://apis.mappls.com/advancedmaps/v1/${MAP_KEY}/route_adv/driving/${origin.lat},${origin.lng};${destination.lat},${destination.lng}?geometries=polyline&overview=full&steps=true&alternatives=true`;
 
-        if (window.mappls.direction) {
-            window.mappls.direction(directionOptions, (data) => {
-                console.log('Route data:', data);
-                if (data && data.routes) {
-                    setRoutes(data.routes);
-                    if (data.routes[0]) {
-                        setSelectedRoute(data.routes[0]);
-                    }
+            const response = await fetch(url);
+            const data = await response.json();
+
+            console.log('Route response:', data);
+
+            if (data && data.routes && data.routes.length > 0) {
+                // Draw route on map
+                const route = data.routes[0];
+
+                // Decode polyline and draw on map
+                if (route.geometry && mapRef.current) {
+                    // For now, just log success
+                    console.log('Route found:', route);
+                    alert(`Route found! Distance: ${(route.distance / 1000).toFixed(1)}km, Duration: ${Math.round(route.duration / 60)}min`);
                 }
-            });
+            }
+        } catch (err) {
+            console.error('Routing error:', err);
+            alert('Failed to find route. Please try again.');
         }
     };
 
