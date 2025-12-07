@@ -37,19 +37,23 @@ export default function MapView({
         style: {
           version: 8,
           sources: {
-            osm: {
+            'carto-light': {
               type: 'raster',
-              tiles: [`https://apis.mappls.com/advancedmaps/v1/${process.env.NEXT_PUBLIC_MAPPLS_MAP_KEY || 'd5121b039339a344dcc833b0c637cbeb'}/raster_tiles/{z}/{x}/{y}.png`],
+              tiles: [
+                'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+                'https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+                'https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'
+              ],
               tileSize: 256,
-              attribution: ''
+              attribution: '© OpenStreetMap, © CARTO'
             }
           },
           layers: [{
-            id: 'osm',
+            id: 'carto-light-layer',
             type: 'raster',
-            source: 'osm',
+            source: 'carto-light',
             minzoom: 0,
-            maxzoom: 19
+            maxzoom: 22
           }]
         },
         center: [77.5946, 12.9716],
