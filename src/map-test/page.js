@@ -3,196 +3,143 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 
-/**
- * Minimal Mappls test page (plain JS). Drops any other app logic so SDK loading is isolated.
- *
- * Behavior:
- *  - Attempts to load SDK using `key=` param first (preferred).
- *  - If script fails to load (onerror), retries with `access_token=` param.
- *  - On success, instantiates map with: new mappls.Map(container, options)
- *
- * Environment variables (for dev):
- *  - NEXT_PUBLIC_MAPPLS_MAP_KEY         (preferred Web SDK key)
- *  - NEXT_PUBLIC_MAPPLS_ACCESS_TOKEN    (alternate token name, if your dashboard gives that)
- *
- * Usage:
- *  - Place this file at src/app/map-test/page.js (App Router).
- *  - Ensure NEXT_PUBLIC_MAPPLS_MAP_KEY is set in .env.local (or NEXT_PUBLIC_MAPPLS_ACCESS_TOKEN).
- *  - Deploy to Vercel or open locally (localhost).
- */
-
 export default function MapTestPage() {
   const containerRef = useRef(null);
-  const [status, setStatus] = useState('idle');
-  const [attempts, setAttempts] = useState([]);
-  const mapRef = useRef(null);
+  const [logLines, setLogLines] = useState([]);
+  const pushLog = (s) => setLogLines(l => [...l, `${new Date().toLocaleTimeString()}: ${s}`]);
 
-  // read env keys injected at build time by Next.js
-  const CLIENT_KEY = typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_MAPPLS_MAP_KEY : undefined;
-  const CLIENT_ACCESS_TOKEN = typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_MAPPLS_ACCESS_TOKEN : undefined;
+  const KEY = typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_MAPPLS_MAP_KEY : undefined;
+  const ALT = typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_MAPPLS_ACCESS_TOKEN : undefined;
 
   useEffect(() => {
-    if (!containerRef.current) return;
-    if (!CLIENT_KEY && !CLIENT_ACCESS_TOKEN) {
-      setStatus('missing-keys');
-      setAttempts(prev => [...prev, { when: Date.now(), note: 'No client keys provided (NEXT_PUBLIC_MAPPLS_MAP_KEY or NEXT_PUBLIC_MAPPLS_ACCESS_TOKEN)' }]);
+    pushLog(`Detected env NEXT_PUBLIC_MAPPLS_MAP_KEY: ${KEY ? 'present' : 'missing'}`);
+    pushLog(`Detected env NEXT_PUBLIC_MAPPLS_ACCESS_TOKEN: ${ALT ? 'present' : 'missing'}`);
+
+    if (!KEY && !ALT) {
+      pushLog('No client key found — set NEXT_PUBLIC_MAPPLS_MAP_KEY and redeploy.');
       return;
     }
 
-    let didLoad = false;
-    let tried = [];
-
     const SDK_BASE = 'https://sdk.mappls.com/map/sdk/web?v=3.0&libraries=polydraw';
+    const tries = [];
 
-    function makeSrcWithKey(keyParam, token) {
-      // sanitize token (trim)
-      const t = String(token || '').trim();
-      if (!t) return null;
-      // Some Mappls examples use `key=`, others `access_token=`; this function builds exact URL.
-      return `${SDK_BASE}&${keyParam}=${encodeURIComponent(t)}`;
-    }
+    // prepare attempts: prefer key, then access_token, then alternate param uses same KEY
+    if (KEY) tries.push({ param: 'key', token: KEY });
+    if (ALT) tries.push({ param: 'access_token', token: ALT });
+    if (KEY) tries.push({ param: 'access_token', token: KEY });
 
-    function tryLoad(paramName, token, onSuccess, onFailure) {
-      const src = makeSrcWithKey(paramName, token);
-      if (!src) {
-        onFailure(new Error('no token provided'));
-        return;
-      }
+    let aborted = false;
 
-      const script = document.createElement('script');
-      script.async = true;
-      script.src = src;
-      script.setAttribute('data-mappls-test', paramName);
-      script.onload = () => {
-        // give small delay to allow any inline sdk auth check to happen
-        setTimeout(() => {
-          if (window.mappls) {
-            onSuccess({ src, paramName, tokenUsed: token });
-          } else {
-            // SDK loaded but did not expose `mappls` global
-            onFailure(new Error('SDK loaded but window.mappls missing'));
+    (async () => {
+      for (let i = 0; i < tries.length && !aborted; i++) {
+        const { param, token } = tries[i];
+        const url = `${SDK_BASE}&${param}=${encodeURIComponent(token)}`;
+        pushLog(`Attempt ${i+1}: loading script with param="${param}" => ${url.slice(0,150)}${url.length>150?'…':''}`);
+
+        // remove any previous script with data-test attr
+        document.querySelectorAll('script[data-mappls-test]').forEach(s => s.remove());
+
+        const s = document.createElement('script');
+        s.src = url;
+        s.async = true;
+        s.setAttribute('data-mappls-test', param);
+        let loaded = false;
+
+        const timeout = setTimeout(() => {
+          if (!loaded) {
+            pushLog(`Attempt ${i+1} timeout after 8s`);
+            try { s.remove(); } catch(e){}
+            // continue to next
           }
-        }, 250);
-      };
-      script.onerror = (ev) => {
-        onFailure(new Error('script load error'));
-      };
-      document.head.appendChild(script);
-      return script;
-    }
+        }, 8000);
 
-    async function initFlow() {
-      setStatus('loading');
-      // attempt order: key, access_token
-      const attemptsOrder = [];
-      if (CLIENT_KEY) attemptsOrder.push({ param: 'key', token: CLIENT_KEY });
-      if (CLIENT_ACCESS_TOKEN) attemptsOrder.push({ param: 'access_token', token: CLIENT_ACCESS_TOKEN });
-      // if only access token exists in env under NEXT_PUBLIC_MAPPLS_MAP_KEY name, it's covered.
-      // We'll also allow trying 'access_token' even if only KEY exists (some dashboards expect access_token param)
-      if (CLIENT_KEY && !CLIENT_ACCESS_TOKEN) attemptsOrder.push({ param: 'access_token', token: CLIENT_KEY });
-
-      for (let i = 0; i < attemptsOrder.length; i++) {
-        const a = attemptsOrder[i];
-        tried.push({ when: Date.now(), param: a.param, tokenPreview: String(a.token).slice(0,8) + '…' });
-        setAttempts([...tried]);
-        // wrap in promise
         const result = await new Promise((resolve) => {
-          let cleaned = false;
-          const s = tryLoad(a.param, a.token, (successInfo) => {
-            if (cleaned) return;
-            cleaned = true;
-            resolve({ ok: true, info: successInfo });
-          }, (err) => {
-            if (cleaned) return;
-            cleaned = true;
-            resolve({ ok: false, error: err });
-          });
-
-          // timeout fallback (10s)
-          setTimeout(() => {
-            if (cleaned) return;
-            cleaned = true;
-            // remove script if it exists
-            try { if (s && s.parentNode) s.parentNode.removeChild(s); } catch (e) {}
-            resolve({ ok: false, error: new Error('timeout loading script') });
-          }, 10000);
+          s.onload = () => {
+            loaded = true;
+            clearTimeout(timeout);
+            // small delay to let SDK run init checks
+            setTimeout(() => resolve({ ok: true }), 300);
+          };
+          s.onerror = (ev) => {
+            loaded = true;
+            clearTimeout(timeout);
+            resolve({ ok: false, err: 'script load error' });
+          };
+          document.head.appendChild(s);
         });
 
-        if (result.ok) {
-          // success
-          setStatus('sdk-loaded');
-          setAttempts(prev => [...prev, { when: Date.now(), ok: true, src: result.info.src, usedParam: result.info.paramName }]);
-          didLoad = true;
-          // instantiate mappls using lowercase global
-          try {
-            // prefer new mappls.Map(container, options)
-            if (window.mappls && typeof window.mappls.Map === 'function') {
-              // mappls.Map expects either (containerElement, options) or (elementId, options)
-              const opts = {
-                center: [77.5946, 12.9716], // lon, lat
-                zoom: 12
-              };
-              mapRef.current = new window.mappls.Map(containerRef.current, opts);
-            } else if (window.mappls && typeof window.mappls.initialize === 'function') {
-              // some older impls
-              window.mappls.initialize(containerRef.current);
-            } else {
-              throw new Error('mappls API missing Map constructor');
-            }
-            // mark success
-            setAttempts(prev => [...prev, { when: Date.now(), note: 'Map instance created', ok: true }]);
-          } catch (err) {
-            setAttempts(prev => [...prev, { when: Date.now(), note: 'Map init failed ' + err.message }]);
-            setStatus('map-init-failed');
-          }
-          break;
-        } else {
-          setAttempts(prev => [...prev, { when: Date.now(), ok: false, param: a.param, error: String(result.error) }]);
+        if (!result.ok) {
+          pushLog(`Attempt ${i+1} script load failed (${result.err || 'unknown'})`);
+          continue;
         }
-      } // end loop
 
-      if (!didLoad) {
-        setStatus('failed');
-      }
-    }
+        // script loaded — inspect globals and attempt to instantiate map
+        const candidates = ['mappls','Mappls','MapPls','MAPPLS','mapPls','mapP'];
+        const present = candidates.filter(c => typeof window[c] !== 'undefined').map(c => ({ name: c, type: typeof window[c] }));
+        pushLog(`Globals present after load: ${present.length ? JSON.stringify(present) : 'none'}`);
 
-    initFlow();
+        // Also always report window.mappls if present
+        if (window.mappls) pushLog(`window.mappls exists, typeof: ${typeof window.mappls}`);
+        if (window.Mappls) pushLog(`window.Mappls exists, typeof: ${typeof window.Mappls}`);
 
-    // cleanup on unmount
-    return () => {
-      try {
-        const scripts = document.querySelectorAll('script[data-mappls-test]');
-        scripts.forEach(s => s.remove());
-      } catch (e) {}
-    };
-  }, [CLIENT_KEY, CLIENT_ACCESS_TOKEN]);
+        // Try instantiation patterns conservatively
+        try {
+          const opts = { center: [77.5946, 12.9716], zoom: 12 };
+          // patterns to try:
+          const patterns = [
+            { desc: 'new window.mappls.Map(element, opts)', fn: () => new window.mappls.Map(containerRef.current, opts) },
+            { desc: 'new window.mappls.Map("id", opts)', fn: () => new window.mappls.Map('mappls-test-container', opts) },
+            { desc: 'new window.Mappls.Map(element, opts)', fn: () => new window.Mappls.Map(containerRef.current, opts) },
+            { desc: 'window.mappls.Map(container, opts) (no new)', fn: () => window.mappls.Map ? window.mappls.Map(containerRef.current, opts) : null },
+            { desc: 'window.mappls && window.mappls.initialize(container)', fn: () => window.mappls.initialize ? window.mappls.initialize(containerRef.current) : null },
+          ];
+
+          let instOk = false;
+          for (let p of patterns) {
+            try {
+              if (typeof window !== 'undefined' && p.fn) {
+                const maybe = p.fn();
+                pushLog(`Tried: ${p.desc} -> ${maybe ? 'returned value' : 'no return value'}`);
+                instOk = true;
+                break;
+              }
+            } catch (err) {
+              pushLog(`Pattern failed: ${p.desc} -> ${String(err.message || err)}`);
+            }
+          }
+          if (instOk) {
+            pushLog(`Map instantiation successful for attempt ${i+1} (param=${param})`);
+            // keep the successful script and stop trying further
+            aborted = true;
+            break;
+          } else {
+            pushLog(`No instantiation pattern succeeded for attempt ${i+1}`);
+            // remove script and continue
+            document.querySelectorAll('script[data-mappls-test]').forEach(s => s.remove());
+          }
+        } catch (err) {
+          pushLog(`Exception while instantiating: ${String(err)}`);
+          document.querySelectorAll('script[data-mappls-test]').forEach(s => s.remove());
+        }
+      } // end for
+
+      if (!aborted) pushLog('All attempts exhausted — SDK did not instantiate a map. Check network 401 & referer header.');
+    })();
+
+    return () => { aborted = true; document.querySelectorAll('script[data-mappls-test]').forEach(s => s.remove()); };
+  }, []);
 
   return (
-    <div style={{ fontFamily: 'Inter, system-ui, Arial', height: '100vh', margin: 0 }}>
-      <div style={{ position: 'absolute', zIndex: 60, left: 12, top: 12, width: 360, background: 'white', padding: 12, borderRadius: 8, boxShadow: '0 6px 18px rgba(0,0,0,0.08)' }}>
-        <div style={{ fontWeight: 700, marginBottom: 8 }}>Mappls SDK test</div>
-        <div style={{ fontSize: 13, color: '#444', marginBottom: 8 }}>
-          Status: <strong>{status}</strong>
-        </div>
-        <div style={{ fontSize: 12, color: '#666', marginBottom: 8 }}>
-          Env keys detected:
-          <div>NEXT_PUBLIC_MAPPLS_MAP_KEY: { !!process.env.NEXT_PUBLIC_MAPPLS_MAP_KEY ? 'present' : 'missing' }</div>
-          <div>NEXT_PUBLIC_MAPPLS_ACCESS_TOKEN: { !!process.env.NEXT_PUBLIC_MAPPLS_ACCESS_TOKEN ? 'present' : 'missing' }</div>
-        </div>
-        <div style={{ maxHeight: 220, overflow: 'auto', fontSize: 12 }}>
-          <pre style={{ whiteSpace: 'pre-wrap' }}>{attempts.map((a, i) => `${i+1}. ${new Date(a.when).toLocaleTimeString()} - ${a.note ? a.note : JSON.stringify(a)}\n`).join('\n')}</pre>
-        </div>
-        <div style={{ marginTop: 8, fontSize: 12, color: '#777' }}>
-          If you still get 401:
-          <ol style={{ paddingLeft: 16 }}>
-            <li>Confirm you used the **REST / Map SDK (Web)** key from Mappls dashboard.</li>
-            <li>Ensure the domain (eg. qgrid.init8.in) is whitelisted exactly (no trailing slash, no protocol mismatch).</li>
-            <li>Try the same key on a Vercel preview domain / ngrok URL and verify network call headers (Referer).</li>
-          </ol>
+    <div style={{ height: '100vh', margin:0 }}>
+      <div style={{ position:'absolute', zIndex:9999, top:12, left:12, width:420, background:'white', padding:12, borderRadius:8, boxShadow:'0 6px 18px rgba(0,0,0,0.08)' }}>
+        <div style={{ fontWeight:700, marginBottom:6 }}>Mappls debug loader</div>
+        <div style={{ fontSize:13, marginBottom:8 }}>This page will try several loader param patterns and log results.</div>
+        <div style={{ maxHeight:360, overflow:'auto', fontSize:12, lineHeight:1.4 }}>
+          {logLines.map((l,i) => <div key={i} style={{ padding:'4px 0', borderBottom:i<logLines.length-1?'1px dashed #eee':'none' }}>{l}</div>)}
         </div>
       </div>
 
-      <div ref={containerRef} id="mappls-test-container" style={{ width: '100%', height: '100vh', background: '#f3f4f6' }} />
+      <div id="mappls-test-container" ref={containerRef} style={{ width:'100%', height:'100vh', background:'#f3f4f6' }} />
     </div>
   );
 }
