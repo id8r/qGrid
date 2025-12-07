@@ -3,21 +3,33 @@
   <head>
     <meta charset="utf-8" />
     <title>Mappls SDK Test</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>body,html,#map{height:100%;margin:0}</style>
   </head>
   <body>
     <div id="map" style="width:800px;height:400px;border:1px solid #ccc"></div>
     <script>
-      // Replace <YOUR_KEY> below with the new Map SDK key you created
-      const sdkUrl = "https://apis.mappls.com/advancedmaps/api/d5121b039339a344dcc833b0c637cbeb/map_sdk?layer=vector&v=3.0";
+      // Replace <YOUR_KEY> with your working REST / Map SDK key for Web (FxNewMapSDKAPIKey)
+      const KEY = '<YOUR_KEY>';
+      if (!KEY || KEY === '<YOUR_KEY>') {
+        console.warn('Insert working Mappls Web SDK key into public/map-test.html and reload');
+      }
+      const sdkUrl = "https://apis.mappls.com/advancedmaps/api/" + encodeURIComponent(KEY) + "/map_sdk?layer=vector&v=3.0";
       const s = document.createElement('script');
       s.src = sdkUrl;
       s.onload = () => {
         console.log('SDK loaded -> window.mappls:', !!window.mappls);
-        // quick init if you want to confirm map renders
-        const map = new mappls.Map("map", { center: { lat: 12.9716, lng: 77.5946 }, zoom: 11 });
-        console.log('map created', map);
+        try {
+          // IMPORTANT: lowercase global and pass container id string first
+          const map = new mappls.Map("map", { center: { lat: 12.9716, lng: 77.5946 }, zoom: 11 });
+          console.log('map created', map);
+        } catch (err) {
+          console.error('map init error', err);
+        }
       };
-      s.onerror = (e) => console.error('SDK load failed', e);
+      s.onerror = (e) => {
+        console.error('SDK load failed', e);
+      };
       document.head.appendChild(s);
     </script>
   </body>
