@@ -1,5 +1,7 @@
 /* src/app/page.js | RouteEye with Mappls Integration | Sree | 07 Dec 2025 */
 
+'use client';
+
 import dynamic from 'next/dynamic';
 import React from 'react';
 
