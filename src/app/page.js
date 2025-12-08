@@ -56,6 +56,17 @@ export default function RouteEyePage() {
     setSearchHistory(updated);
   };
 
+  // Delete from search history
+  const deleteFromHistory = (label) => {
+    const history = JSON.parse(localStorage.getItem('qgrid_search_history') || '[]');
+    const filtered = history.filter(item => item.label !== label);
+    localStorage.setItem('qgrid_search_history', JSON.stringify(filtered));
+    setSearchHistory(filtered);
+    // Also update the current dropdown suggestions
+    setOriginSuggestions(prev => prev.filter(item => item.label !== label));
+    setDestSuggestions(prev => prev.filter(item => item.label !== label));
+  };
+
   /* - - - - - - - - - - - - - - - - */
 
   useEffect(() => {
@@ -379,15 +390,13 @@ export default function RouteEyePage() {
     const pointData = { lat: location.lat, lon: location.lon, label };
 
     if (originIsEmpty) {
-      // Set origin (first click or filling gap)
+      // Set origin (first click)
       console.log('Setting ORIGIN:', label);
-      setOrigin(pointData);
-      setOriginQuery(label);
+      selectOrigin(pointData);
     } else {
-      // Origin exists, so set/update destination
+      // Origin exists, so set destination
       console.log('Setting DESTINATION:', label);
-      setDestination(pointData);
-      setDestQuery(label);
+      selectDestination(pointData);
     }
   };
 
@@ -511,15 +520,29 @@ export default function RouteEyePage() {
               {showOriginDropdown && originSuggestions.length > 0 && (
                 <div className="absolute top-full mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-xl z-30 max-h-60 overflow-y-auto">
                   {originSuggestions.map((suggestion, idx) => (
-                    <button
+                    <div
                       key={idx}
-                      onClick={() => selectOrigin(suggestion)}
-                      className={`w-full text-left px-3 py-2 text-sm border-b border-slate-100 last:border-0 ${idx === originSelectedIndex ? 'bg-blue-100' : 'hover:bg-blue-50'
+                      className={`flex items-center justify-between px-3 py-2 text-sm border-b border-slate-100 last:border-0 ${idx === originSelectedIndex ? 'bg-blue-100' : 'hover:bg-blue-50'
                         }`}
                     >
-                      <div className="font-medium text-slate-900">{suggestion.label.split(',')[0]}</div>
-                      <div className="text-xs text-slate-500 truncate">{suggestion.label}</div>
-                    </button>
+                      <button
+                        onClick={() => selectOrigin(suggestion)}
+                        className="flex-1 text-left"
+                      >
+                        <div className="font-medium text-slate-900">{suggestion.label.split(',')[0]}</div>
+                        <div className="text-xs text-slate-500 truncate">{suggestion.label}</div>
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteFromHistory(suggestion.label);
+                        }}
+                        className="ml-2 p-1 text-slate-400 hover:text-red-600 transition-colors"
+                        title="Remove from history"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -604,15 +627,29 @@ export default function RouteEyePage() {
               {showDestDropdown && destSuggestions.length > 0 && (
                 <div className="absolute top-full mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-xl z-30 max-h-60 overflow-y-auto">
                   {destSuggestions.map((suggestion, idx) => (
-                    <button
+                    <div
                       key={idx}
-                      onClick={() => selectDestination(suggestion)}
-                      className={`w-full text-left px-3 py-2 text-sm border-b border-slate-100 last:border-0 ${idx === destSelectedIndex ? 'bg-blue-100' : 'hover:bg-blue-50'
+                      className={`flex items-center justify-between px-3 py-2 text-sm border-b border-slate-100 last:border-0 ${idx === destSelectedIndex ? 'bg-blue-100' : 'hover:bg-blue-50'
                         }`}
                     >
-                      <div className="font-medium text-slate-900">{suggestion.label.split(',')[0]}</div>
-                      <div className="text-xs text-slate-500 truncate">{suggestion.label}</div>
-                    </button>
+                      <button
+                        onClick={() => selectDestination(suggestion)}
+                        className="flex-1 text-left"
+                      >
+                        <div className="font-medium text-slate-900">{suggestion.label.split(',')[0]}</div>
+                        <div className="text-xs text-slate-500 truncate">{suggestion.label}</div>
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteFromHistory(suggestion.label);
+                        }}
+                        className="ml-2 p-1 text-slate-400 hover:text-red-600 transition-colors"
+                        title="Remove from history"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -728,7 +765,7 @@ export default function RouteEyePage() {
                     size="default"
                   >
                     <Eye className="w-4 h-4 mr-2" />
-                    View Live Camera Feeds
+                    Monitor Route
                   </Button>
                 </div>
               )}
