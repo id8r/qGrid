@@ -1,4 +1,4 @@
-/* src/components/MapplsClientMap.js | RouteEye - Professional Traffic Intelligence | Sree | 07 Dec 2025 */
+/* src/components/X_MapplsClientMap.js | UNUSED - RouteEye - Professional Traffic Intelligence | Sree | 07 Dec 2025 */
 /* ------------------------------------------------------------------------------- */
 'use client';
 
@@ -105,7 +105,7 @@ export default function MapplsClientMap({ mapKey, origin = null, destination = n
         if (mapRef.current && typeof mapRef.current.remove === 'function') {
           mapRef.current.remove();
         }
-      } catch (e) {}
+      } catch (e) { }
     };
   }, [effectiveKey]);
 
@@ -163,7 +163,7 @@ export default function MapplsClientMap({ mapKey, origin = null, destination = n
       if (window.mappls && window.mappls.layers && typeof window.mappls.layers.traffic === 'function') {
         try {
           return window.mappls.layers.traffic(mapInstance) || null;
-        } catch (e) {}
+        } catch (e) { }
       }
 
       // fallback: no official traffic api found — try to add a tile layer if documented
@@ -183,13 +183,13 @@ export default function MapplsClientMap({ mapKey, origin = null, destination = n
         try {
           controller.hide();
           return true;
-        } catch (e) {}
+        } catch (e) { }
       }
       if (controller && typeof controller.remove === 'function') {
         try {
           controller.remove();
           return true;
-        } catch (e) {}
+        } catch (e) { }
       }
 
       // If SDK exposes a direct hide function: mappls.traffic.hide()
@@ -197,7 +197,7 @@ export default function MapplsClientMap({ mapKey, origin = null, destination = n
         try {
           window.mappls.traffic.hide();
           return true;
-        } catch (e) {}
+        } catch (e) { }
       }
 
       // Heuristic: remove layers/sources that look like traffic (common prefixes)
@@ -209,14 +209,14 @@ export default function MapplsClientMap({ mapKey, origin = null, destination = n
           for (const lid of candidateLayers) {
             try {
               if (mapInstance.getLayer && mapInstance.getLayer(lid)) mapInstance.removeLayer(lid);
-            } catch (e) {}
+            } catch (e) { }
           }
           // also remove sources named like 'traffic'
           const candidateSources = Object.keys((style && style.sources) || {}).filter((s) => /traffic/i.test(s));
           for (const sid of candidateSources) {
             try {
               if (mapInstance.getSource && mapInstance.getSource(sid)) mapInstance.removeSource(sid);
-            } catch (e) {}
+            } catch (e) { }
           }
           if (candidateLayers.length || candidateSources.length) return true;
         } catch (e) {

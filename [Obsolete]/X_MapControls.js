@@ -1,4 +1,4 @@
-/* src/components/MapControls.js | RouteEye - Professional Traffic Intelligence | Sree | 07 Dec 2025 */
+/* src/components/X_MapControls.js | UNUSED - RouteEye - Professional Traffic Intelligence | Sree | 07 Dec 2025 */
 
 'use client';
 
@@ -55,7 +55,7 @@ export default function MapControls({ initialOrigin = null, initialDestination =
 
       // cancel previous
       if (abortRef.current) {
-        try { abortRef.current.abort(); } catch (e) {}
+        try { abortRef.current.abort(); } catch (e) { }
       }
       const ac = new AbortController();
       abortRef.current = ac;

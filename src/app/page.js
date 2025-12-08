@@ -8,9 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Camera, Navigation, ArrowLeftRight, X, MapPin, Eye } from 'lucide-react';
 
-const MapView = dynamic(() => import('@/components/MapViewMappls'), {
+const MapView = dynamic(() => import('@/components/OSMMapView'), {
   ssr: false,
-  loading: () => <div className="w-full h-full bg-slate-100 flex items-center justify-center">Loading map with Mappls tiles...</div>
+  loading: () => <div className="w-full h-full bg-slate-100 flex items-center justify-center">Loading OSM map...</div>
 });
 
 export default function RouteEyePage() {
@@ -343,15 +343,51 @@ export default function RouteEyePage() {
     clearOrigin();
   };
 
-  const handleMapClick = (location) => {
-    // Smartly fill inputs based on what's empty
-    // If origin is null (cleared explicitly) OR origin query is empty, treat as setting origin
-    if (!origin || !originQuery) {
-      setOrigin(location);
-      setOriginQuery(location.label);
+  const handleMapClick = async (location) => {
+    // Simple, perfect logic:
+    // - First click (no origin) → set origin
+    // - Second click (origin exists, no destination) → set destination
+    // - After both are set → ignore further clicks (user must clear one to change)
+
+    // If both origin and destination are already set, ignore the click
+    if (origin && destination) {
+      console.log('Both origin and destination already set. Ignoring map click.');
+      return;
+    }
+
+    const originIsEmpty = !origin;
+
+    console.log('Map click - Origin empty?', originIsEmpty, 'origin:', origin, 'originQuery:', originQuery);
+
+    // Reverse geocode for readable label
+    let label = `${location.lat.toFixed(4)}, ${location.lon.toFixed(4)}`;
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${location.lat}&lon=${location.lon}`,
+        { headers: { 'User-Agent': 'qGrid/1.0' } }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const road = data.address?.road || data.address?.suburb || data.address?.neighbourhood;
+        const area = data.address?.suburb || data.address?.city_district || data.address?.city;
+        label = road ? `${road}${area ? ', ' + area : ''}` : data.display_name?.split(',').slice(0, 2).join(',');
+      }
+    } catch (err) {
+      console.warn('Reverse geocoding failed, using coordinates');
+    }
+
+    const pointData = { lat: location.lat, lon: location.lon, label };
+
+    if (originIsEmpty) {
+      // Set origin (first click or filling gap)
+      console.log('Setting ORIGIN:', label);
+      setOrigin(pointData);
+      setOriginQuery(label);
     } else {
-      setDestination(location);
-      setDestQuery(location.label);
+      // Origin exists, so set/update destination
+      console.log('Setting DESTINATION:', label);
+      setDestination(pointData);
+      setDestQuery(label);
     }
   };
 
@@ -458,8 +494,7 @@ export default function RouteEyePage() {
                             lon: position.coords.longitude,
                             label: 'Your Current Location'
                           };
-                          setOrigin(location);
-                          setOriginQuery('Your Current Location');
+                          selectOrigin(location);
                         },
                         (error) => console.error('Geolocation error:', error)
                       );
@@ -547,8 +582,7 @@ export default function RouteEyePage() {
                             lon: position.coords.longitude,
                             label: 'Your Current Location'
                           };
-                          setDestination(location);
-                          setDestQuery('Your Current Location');
+                          selectDestination(location);
 
                           // Center map on destination location
                           if (window.mapInstance && typeof window.mapInstance.flyTo === 'function') {
