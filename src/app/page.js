@@ -30,10 +30,31 @@ export default function RouteEyePage() {
   const [searchingDest, setSearchingDest] = useState(false);
   const [originSelectedIndex, setOriginSelectedIndex] = useState(-1);
   const [destSelectedIndex, setDestSelectedIndex] = useState(-1);
+  const [searchHistory, setSearchHistory] = useState([]);
 
   const originTimeoutRef = useRef(null);
   const destTimeoutRef = useRef(null);
   const destInputRef = useRef(null);
+  const originInputRef = useRef(null);
+
+  /* - - - - - - - - - - - - - - - - */
+
+  // Load search history from localStorage
+  useEffect(() => {
+    const history = localStorage.getItem('qgrid_search_history');
+    if (history) {
+      setSearchHistory(JSON.parse(history));
+    }
+  }, []);
+
+  // Save to search history
+  const saveToSearchHistory = (suggestion) => {
+    const history = JSON.parse(localStorage.getItem('qgrid_search_history') || '[]');
+    const filtered = history.filter(item => item.label !== suggestion.label);
+    const updated = [suggestion, ...filtered].slice(0, 5); // Keep last 5
+    localStorage.setItem('qgrid_search_history', JSON.stringify(updated));
+    setSearchHistory(updated);
+  };
 
   /* - - - - - - - - - - - - - - - - */
 
@@ -86,13 +107,10 @@ export default function RouteEyePage() {
     else setSearchingDest(true);
 
     try {
-      // Switch to Photon (Komoot) for true "type-ahead" autocomplete behavior
-      // Nominatim requires full words, Photon (ES based) handles partials drastically better
-      // Use BBOX instead of Point Bias. Point Bias (lat/lon) forces ranking by distance (hiding KIAL because HAL is closer).
-      // BBOX filters to Bangalore but ranks by Importance (KIAL > HAL).
-      // bbox format: min_lon,min_lat,max_lon,max_lat
-      const bbox = '77.3,12.8,77.9,13.5'; // Covers South BLR to Devanahalli (KIAL)
-      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&bbox=${bbox}&limit=15`;
+      // Photon (Komoot) for type-ahead autocomplete
+      // Karnataka geo-lock for better search relevance
+      const bbox = '74.0,11.5,78.5,18.5'; // Karnataka region
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&bbox=${bbox}&limit=10`;
 
       const res = await fetch(url);
 
@@ -100,38 +118,50 @@ export default function RouteEyePage() {
 
       const data = await res.json();
 
+      // Helper function to calculate distance
+      const calculateDistance = (lat1, lon1, lat2, lon2) => {
+        const R = 6371;
+        const dLat = (lat2 - lat1) * Math.PI / 180;
+        const dLon = (lon2 - lon1) * Math.PI / 180;
+        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return R * c;
+      };
+
       const suggestions = [];
       const seen = new Set();
 
-      // Photon returns GeoJSON
       data.features.forEach(feature => {
         const p = feature.properties;
-        if (!p.name) return; // Skip unnamed features
+        if (!p.name) return;
 
-        // Construct readable label from properties
         const parts = [p.name, p.street, p.district, p.city, p.state].filter(Boolean);
         const label = parts.join(', ');
 
-        // Basic deduplication
         if (!seen.has(label)) {
           seen.add(label);
-          suggestions.push({
-            lat: feature.geometry.coordinates[1], // GeoJSON is [lon, lat]
-            lon: feature.geometry.coordinates[0],
-            label: label
-          });
+          const lat = feature.geometry.coordinates[1];
+          const lon = feature.geometry.coordinates[0];
+          const distance = origin ? calculateDistance(origin.lat, origin.lon, lat, lon) : 999999;
+
+          suggestions.push({ lat, lon, label, distance });
         }
       });
+
+      // Sort by proximity
+      suggestions.sort((a, b) => a.distance - b.distance);
 
       if (isOrigin) {
         setOriginSuggestions(suggestions);
         setShowOriginDropdown(suggestions.length > 0);
-        setOriginSelectedIndex(-1); // Reset index
+        setOriginSelectedIndex(-1);
         setSearchingOrigin(false);
       } else {
         setDestSuggestions(suggestions);
         setShowDestDropdown(suggestions.length > 0);
-        setDestSelectedIndex(-1); // Reset index
+        setDestSelectedIndex(-1);
         setSearchingDest(false);
       }
     } catch (err) {
@@ -153,9 +183,16 @@ export default function RouteEyePage() {
     setOriginQuery(value);
 
     if (originTimeoutRef.current) clearTimeout(originTimeoutRef.current);
-    originTimeoutRef.current = setTimeout(() => {
-      searchLocation(value, true);
-    }, 250);
+
+    // Show history if empty, otherwise search
+    if (!value.trim()) {
+      setOriginSuggestions(searchHistory);
+      setShowOriginDropdown(searchHistory.length > 0);
+    } else {
+      originTimeoutRef.current = setTimeout(() => {
+        searchLocation(value, true);
+      }, 250);
+    }
   };
 
   const handleDestChange = (e) => {
@@ -163,9 +200,16 @@ export default function RouteEyePage() {
     setDestQuery(value);
 
     if (destTimeoutRef.current) clearTimeout(destTimeoutRef.current);
-    destTimeoutRef.current = setTimeout(() => {
-      searchLocation(value, false);
-    }, 250);
+
+    // Show history if empty, otherwise search
+    if (!value.trim()) {
+      setDestSuggestions(searchHistory);
+      setShowDestDropdown(searchHistory.length > 0);
+    } else {
+      destTimeoutRef.current = setTimeout(() => {
+        searchLocation(value, false);
+      }, 250);
+    }
   };
 
   const handleOriginKeyDown = (e) => {
@@ -229,6 +273,14 @@ export default function RouteEyePage() {
     setOriginQuery(suggestion.label);
     setShowOriginDropdown(false);
     setOriginSuggestions([]);
+
+    // Save to search history
+    saveToSearchHistory(suggestion);
+
+    // Auto-focus destination input for better UX
+    if (destInputRef.current) {
+      setTimeout(() => destInputRef.current.focus(), 100);
+    }
   };
 
   const selectDestination = (suggestion) => {
@@ -236,6 +288,14 @@ export default function RouteEyePage() {
     setDestQuery(suggestion.label);
     setShowDestDropdown(false);
     setDestSuggestions([]);
+
+    // Save to search history
+    saveToSearchHistory(suggestion);
+
+    // Smart UX: If origin is empty, focus it
+    if (!origin && originInputRef.current) {
+      setTimeout(() => originInputRef.current.focus(), 100);
+    }
   };
 
   /* - - - - - - - - - - - - - - - - */
@@ -252,8 +312,12 @@ export default function RouteEyePage() {
 
   const clearOrigin = () => {
     setOriginQuery('');
-    setOrigin(null); // Now safe to set null because MapView handles it
+    setOrigin(null);
     setOriginSuggestions([]);
+    // Clear routes and cameras when origin is cleared
+    setRoutes([]);
+    setSelectedRoute(null);
+    setCameras([]);
   };
 
   const clearDestination = () => {
@@ -323,43 +387,11 @@ export default function RouteEyePage() {
             <Camera className="w-6 h-6 text-white" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white">RouteEye Intelligence</h1>
-            <p className="text-xs text-slate-400">Traffic Camera Monitoring System</p>
+            <h1 className="text-xl font-bold text-white">qGrid</h1>
+            <p className="text-xs text-slate-400">Route-Based Camera Intelligence</p>
           </div>
         </div>
 
-        <button
-          onClick={() => {
-            // Force reset to current location
-            if (navigator.geolocation) {
-              navigator.geolocation.getCurrentPosition(
-                (pos) => {
-                  const loc = {
-                    lat: pos.coords.latitude,
-                    lon: pos.coords.longitude,
-                    label: 'Your Current Location'
-                  };
-                  setOrigin(loc);
-                  setOriginQuery('Your Current Location');
-
-                  if (window.mapInstance && typeof window.mapInstance.flyTo === 'function') {
-                    window.mapInstance.flyTo({ center: [loc.lon, loc.lat], zoom: 14 });
-                  }
-                },
-                (err) => {
-                  console.error("Geolocation error:", err.message, err.code);
-                  alert(`Location access failed: ${err.message}. Please enable location permissions.`);
-                }
-              );
-            } else {
-              alert("Geolocation is not supported by this browser.");
-            }
-          }}
-          className="flex items-center gap-2 text-sm text-slate-300 hover:text-white transition-colors px-3 py-1.5 rounded-lg hover:bg-slate-700 border border-slate-700"
-        >
-          <Navigation className="w-4 h-4 text-blue-400" />
-          <span className="hidden sm:inline">Your Location</span>
-        </button>
       </header>
 
       {/* Main Content */}
@@ -377,35 +409,67 @@ export default function RouteEyePage() {
           onMapClick={handleMapClick}
         />
 
-        {/* Floating Search Card */}
-        <div className="absolute top-4 left-4 bg-white rounded-xl shadow-2xl p-4 w-96 z-20">
+        {/* Floating Search Card - Reduced width */}
+        <div className="absolute top-4 left-4 bg-white rounded-xl shadow-2xl p-4 w-80 z-20">
           <div className="space-y-3">
-            {/* Origin */}
+            {/* Origin - No label for cleaner GMaps-style UI */}
             <div className="relative z-[60]">
-              <label className="text-xs font-semibold text-slate-700 mb-1 block">Origin</label>
-              <div className="relative">
-                <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-green-600" />
-                <Input
-                  type="text"
-                  placeholder="Enter starting point..."
-                  value={originQuery}
-                  onChange={handleOriginChange}
-                  onKeyDown={handleOriginKeyDown}
-                  onFocus={() => originSuggestions.length > 0 && setShowOriginDropdown(true)}
-                  className="pl-10 pr-8 border-slate-300"
-                />
-                {searchingOrigin ? (
-                  <div className="absolute right-2 top-1/2 transform -translate-y-1/2">
-                    <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-                  </div>
-                ) : originQuery && (
-                  <button
-                    onClick={clearOrigin}
-                    className="absolute right-2 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-green-600" />
+                  <Input
+                    ref={originInputRef}
+                    type="text"
+                    placeholder="Enter starting point..."
+                    value={originQuery}
+                    onChange={handleOriginChange}
+                    onKeyDown={handleOriginKeyDown}
+                    onFocus={() => {
+                      if (!originQuery.trim() && searchHistory.length > 0) {
+                        setOriginSuggestions(searchHistory);
+                        setShowOriginDropdown(true);
+                      } else if (originSuggestions.length > 0) {
+                        setShowOriginDropdown(true);
+                      }
+                    }}
+                    className="pl-10 pr-8 border-slate-300"
+                  />
+                  {searchingOrigin ? (
+                    <div className="absolute right-2 top-1/2 transform -translate-y-1/2">
+                      <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+                    </div>
+                  ) : originQuery && (
+                    <button
+                      onClick={clearOrigin}
+                      className="absolute right-2 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      title="Clear origin"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                <button
+                  onClick={() => {
+                    if (navigator.geolocation) {
+                      navigator.geolocation.getCurrentPosition(
+                        (position) => {
+                          const location = {
+                            lat: position.coords.latitude,
+                            lon: position.coords.longitude,
+                            label: 'Your Current Location'
+                          };
+                          setOrigin(location);
+                          setOriginQuery('Your Current Location');
+                        },
+                        (error) => console.error('Geolocation error:', error)
+                      );
+                    }
+                  }}
+                  className="p-2 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
+                  title="Use current location"
+                >
+                  <Navigation className="w-5 h-5" />
+                </button>
               </div>
 
               {/* Origin Dropdown */}
@@ -427,43 +491,79 @@ export default function RouteEyePage() {
             </div>
 
             {/* Swap Button */}
-            <div className="flex justify-center items-center py-1">
+            <div className="flex justify-center py-1">
               <button
                 onClick={swapLocations}
-                disabled={!origin || !destination}
-                className="p-1.5 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-slate-200"
+                className="p-2 text-slate-600 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition-colors"
+                title="Swap origin and destination"
               >
-                <ArrowLeftRight className="w-4 h-4 text-slate-600" />
+                <ArrowLeftRight className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Destination */}
+            {/* Destination - No label for cleaner GMaps-style UI */}
             <div className="relative z-[50]">
-              <label className="text-xs font-semibold text-slate-700 mb-1 block">Destination</label>
-              <div className="relative">
-                <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-red-600" />
-                <Input
-                  ref={destInputRef}
-                  type="text"
-                  placeholder="Enter destination..."
-                  value={destQuery}
-                  onChange={handleDestChange}
-                  onKeyDown={handleDestKeyDown}
-                  onFocus={() => destSuggestions.length > 0 && setShowDestDropdown(true)}
-                  className="pl-10 pr-8 border-slate-300"
-                />
-                {searchingDest ? (
-                  <div className="absolute right-2 top-1/2 transform -translate-y-1/2">
-                    <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-                  </div>
-                ) : destQuery && (
-                  <button
-                    onClick={clearDestination}
-                    className="absolute right-2 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-red-600" />
+                  <Input
+                    ref={destInputRef}
+                    type="text"
+                    placeholder="Enter destination..."
+                    value={destQuery}
+                    onChange={handleDestChange}
+                    onKeyDown={handleDestKeyDown}
+                    onFocus={() => {
+                      if (!destQuery.trim() && searchHistory.length > 0) {
+                        setDestSuggestions(searchHistory);
+                        setShowDestDropdown(true);
+                      } else if (destSuggestions.length > 0) {
+                        setShowDestDropdown(true);
+                      }
+                    }}
+                    className="pl-10 pr-8 border-slate-300"
+                  />
+                  {searchingDest ? (
+                    <div className="absolute right-2 top-1/2 transform -translate-y-1/2">
+                      <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+                    </div>
+                  ) : destQuery && (
+                    <button
+                      onClick={clearDestination}
+                      className="absolute right-2 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      title="Clear destination"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                <button
+                  onClick={() => {
+                    if (navigator.geolocation) {
+                      navigator.geolocation.getCurrentPosition(
+                        (position) => {
+                          const location = {
+                            lat: position.coords.latitude,
+                            lon: position.coords.longitude,
+                            label: 'Your Current Location'
+                          };
+                          setDestination(location);
+                          setDestQuery('Your Current Location');
+
+                          // Center map on destination location
+                          if (window.mapInstance && typeof window.mapInstance.flyTo === 'function') {
+                            window.mapInstance.flyTo({ center: [location.lon, location.lat], zoom: 14 });
+                          }
+                        },
+                        (error) => console.error('Geolocation error:', error)
+                      );
+                    }
+                  }}
+                  className="p-2 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+                  title="Use current location"
+                >
+                  <Navigation className="w-5 h-5" />
+                </button>
               </div>
 
               {/* Destination Dropdown */}
@@ -507,7 +607,8 @@ export default function RouteEyePage() {
               {/* Routes List */}
               <div className="p-2 space-y-1 max-h-60 overflow-y-auto">
                 {routes.map((route, idx) => {
-                  const isShortest = idx === routes.reduce((minIdx, r, i, arr) => r.duration < arr[minIdx].duration ? i : minIdx, 0);
+                  const isFastest = idx === routes.reduce((minIdx, r, i, arr) => r.duration < arr[minIdx].duration ? i : minIdx, 0);
+                  const isShortest = idx === routes.reduce((minIdx, r, i, arr) => r.distance < arr[minIdx].distance ? i : minIdx, 0);
                   const isSelected = selectedRoute?.index === route.index;
 
 
@@ -515,32 +616,40 @@ export default function RouteEyePage() {
                     <button
                       key={idx}
                       onClick={() => setSelectedRoute(route)}
-                      onDoubleClick={openCameraGroup}
-                      className={`w-full text-left p-3 rounded-lg transition-all border ${isSelected
-                        ? 'bg-blue-50 border-blue-200 shadow-sm'
-                        : 'bg-white border-transparent hover:bg-slate-50 hover:border-slate-100'
-                        } group`}
+                      onKeyDown={(e) => handleRouteKeyDown(e, idx)}
+                      className={`w-full text-left p-3 rounded-lg transition-all border-2 ${isSelected
+                        ? 'bg-blue-50 border-blue-500 shadow-md'
+                        : 'bg-white border-slate-200 hover:border-blue-300 hover:bg-slate-50'
+                        }`}
                     >
-                      <div className="flex justify-between items-center mb-1">
-                        <div className="flex items-center gap-2 max-w-[90%]">
-                          <span className={`text-sm truncate ${isSelected ? 'font-bold text-blue-900' : 'font-semibold text-slate-700'}`}>
-                            {route.name}
-                          </span>
+                      <div className="flex justify-between items-start mb-1">
+                        <div className="text-sm font-semibold text-slate-800 flex items-center gap-1">
+                          <span className="text-blue-600">#{idx + 1}</span>
+                          <span className="truncate max-w-[200px]">{route.name}</span>
+                        </div>
+                        <div className="flex gap-1">
+                          {isFastest && (
+                            <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">
+                              Fastest
+                            </span>
+                          )}
                           {isShortest && (
-                            <span className="text-[10px] font-bold bg-green-100 text-green-700 px-1.5 py-0.5 rounded border border-green-200 flex-shrink-0">
+                            <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">
                               Shortest
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-1 bg-slate-100 px-2 py-1 rounded text-xs font-medium text-slate-600">
+                      </div>
+                      <div className="flex gap-4 text-xs text-slate-600">
+                        <span className="flex items-center gap-1">
+                          <Navigation className="w-3 h-3" />
+                          {route.distance.toFixed(1)} km
+                        </span>
+                        <span>{route.duration} min</span>
+                        <span className="flex items-center gap-1">
                           <Camera className="w-3 h-3" />
                           {route.cameraCount}
-                        </div>
-                      </div>
-                      <div className="text-xs text-slate-500 flex items-center gap-3 pl-1">
-                        <span className={isShortest ? "font-medium text-green-700" : ""}>{route.distance.toFixed(1)} km</span>
-                        <span className="w-1 h-1 bg-slate-300 rounded-full"></span>
-                        <span className={isShortest ? "font-medium text-green-700" : ""}>{route.duration} min</span>
+                        </span>
                       </div>
                     </button>
                   );

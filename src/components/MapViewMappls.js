@@ -22,8 +22,10 @@ export default function MapView({
   const mapContainer = useRef(null);
   const map = useRef(null);
   const markers = useRef({ origin: null, destination: null, cameras: [] });
-  const [isLoading, setIsLoading] = useState(false);
+  const routeLayer = useRef(null);
   const [mapLoaded, setMapLoaded] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [mapLanguage, setMapLanguage] = useState('en'); // 'en' or 'kn' for Kannada
 
   /* - - - - - - - - - - - - - - - - */
 
@@ -37,21 +39,21 @@ export default function MapView({
         style: {
           version: 8,
           sources: {
-            'carto-voyager': {
+            'carto-tiles': {
               type: 'raster',
               tiles: [
-                'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-                'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-                'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'
+                `https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`,
+                `https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`,
+                `https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`
               ],
               tileSize: 256,
-              attribution: '© OpenStreetMap, © CARTO'
+              attribution: '© <a href="https://carto.com/">CARTO</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             }
           },
           layers: [{
             id: 'carto-voyager-layer',
             type: 'raster',
-            source: 'carto-voyager',
+            source: 'carto-tiles',
             minzoom: 0,
             maxzoom: 22
           }]
@@ -103,8 +105,13 @@ export default function MapView({
     if (!origin) return; // If origin cleared, just remove marker and return
 
     const el = document.createElement('div');
-    el.className = 'w-10 h-10 bg-green-500 rounded-full border-4 border-white shadow-xl flex items-center justify-center';
-    el.innerHTML = '<div class="w-4 h-4 bg-white rounded-full"></div>';
+    el.innerHTML = `
+      <svg width="32" height="40" viewBox="0 0 32 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M16 0C7.163 0 0 7.163 0 16c0 12 16 24 16 24s16-12 16-24c0-8.837-7.163-16-16-16z" fill="#10b981"/>
+        <circle cx="16" cy="16" r="6" fill="white"/>
+      </svg>
+    `;
+    el.style.cursor = 'pointer';
 
     markers.current.origin = new maplibregl.Marker({ element: el })
       .setLngLat([origin.lon, origin.lat])
@@ -124,7 +131,13 @@ export default function MapView({
     }
 
     const el = document.createElement('div');
-    el.className = 'w-10 h-10 bg-red-500 rounded-full border-4 border-white shadow-xl';
+    el.innerHTML = `
+      <svg width="32" height="40" viewBox="0 0 32 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M16 0C7.163 0 0 7.163 0 16c0 12 16 24 16 24s16-12 16-24c0-8.837-7.163-16-16-16z" fill="#ef4444"/>
+        <circle cx="16" cy="16" r="6" fill="white"/>
+      </svg>
+    `;
+    el.style.cursor = 'pointer';
 
     markers.current.destination = new maplibregl.Marker({ element: el })
       .setLngLat([destination.lon, destination.lat])
@@ -136,43 +149,78 @@ export default function MapView({
 
   /* - - - - - - - - - - - - - - - - */
 
-  // Robust route name extraction from OSRM steps
+  // Improved route name extraction - use DISTANCE not duration for accuracy
   const extractRouteName = (route) => {
     if (!route.legs || !route.legs[0] || !route.legs[0].steps) {
       const fallback = route.legs?.[0]?.summary || 'Route';
-      // Fix: Truncate summary at comma too
       return `via ${fallback.split(',')[0].trim()}`;
     }
 
     const steps = route.legs[0].steps;
-    const roadDurations = {};
+    const roadDistances = {};
 
-    // Aggregate duration by road name
+    // Aggregate DISTANCE by road name (more accurate than duration)
     steps.forEach(step => {
-      // Ignore insignificant steps (turns, etc.)
-      if (step.name && step.duration > 30) {
-        // Normalize name to avoid minor variations if needed
+      if (step.name && step.distance > 100) { // Ignore very short segments
         const name = step.name;
-        roadDurations[name] = (roadDurations[name] || 0) + step.duration;
+        roadDistances[name] = (roadDistances[name] || 0) + step.distance;
       }
     });
 
-    // Sort by duration descending
-    const sortedRoads = Object.entries(roadDurations)
+    // Debug logging
+    console.log('Road distances:', roadDistances);
+
+    // Sort by distance descending
+    const sortedRoads = Object.entries(roadDistances)
       .sort(([, a], [, b]) => b - a);
+
+    console.log('Sorted roads (full):', sortedRoads.map(([name, dist]) => `${name}: ${dist.toFixed(1)}m`).join(', '));
 
     if (sortedRoads.length === 0) {
       const fallback = route.legs[0].summary || 'Optimized Route';
       return `via ${fallback.split(',')[0].trim()}`;
     }
 
-    // Pick top road and keep it short (Take only the first part before comma)
+    // Pick top road by distance (most accurate)
     const primaryRoad = sortedRoads[0][0].split(',')[0].trim();
+    console.log('Selected primary road:', primaryRoad);
     return `via ${primaryRoad}`;
+  };
+
+  // Get road name from OSRM steps for a specific coordinate
+  const getRoadNameAtPosition = (steps, lat, lon) => {
+    if (!steps || steps.length === 0) return null;
+
+    let minDist = Infinity;
+    let closestRoad = null;
+
+    steps.forEach(step => {
+      if (!step.name || !step.maneuver) return;
+
+      const stepLat = step.maneuver.location[1];
+      const stepLon = step.maneuver.location[0];
+
+      // Simple distance calculation
+      const dist = Math.sqrt(Math.pow(lat - stepLat, 2) + Math.pow(lon - stepLon, 2));
+
+      if (dist < minDist && step.distance > 100) {
+        minDist = dist;
+        closestRoad = step.name.split(',')[0].trim();
+      }
+    });
+
+    return closestRoad;
   };
 
   const fetchRoutes = async () => {
     if (!origin || !destination) return;
+
+    // Prevent routing if origin and destination are the same
+    if (Math.abs(origin.lat - destination.lat) < 0.0001 && Math.abs(origin.lon - destination.lon) < 0.0001) {
+      console.warn('Origin and destination are the same location');
+      onRoutesChange([]);
+      return;
+    }
 
     setIsLoading(true);
     try {
@@ -189,17 +237,14 @@ export default function MapView({
       const processedRoutes = data.routes.map((route, idx) => {
         const coords = decodePolyline(route.geometry);
 
-        // Use robust name extraction
-        const realName = extractRouteName(route);
-
         let cameras = getCamerasNearRoute(cameraData, coords, 120);
 
         // Fill with generated cameras based on distance (approx 1 per 1.5km), min 5, max 15
         const targetCount = Math.max(5, Math.min(15, Math.ceil(route.distance / 1000 / 1.5)));
 
         if (cameras.length < targetCount) {
-          // Pass route name for realistic labels
-          const generated = generateCamerasAlongRoute(coords, cameraData, targetCount - cameras.length, realName);
+          // Fast synchronous generation with route-based names
+          const generated = generateCamerasAlongRoute(coords, cameraData, targetCount - cameras.length, 'Route');
 
           cameras = [...cameras, ...generated]
             .filter((cam, index, self) =>
@@ -207,18 +252,45 @@ export default function MapView({
             )
             .map((cam, i) => ({
               ...cam,
-              id: `${cam.id}_${idx}_${i}`, // Ensure unique key
-              // Only fake the distance if it's 0 (generated) or missing. Preserve real math for matched cameras.
+              id: `${cam.id}_${idx}_${i}`,
               distance: cam.distance > 0 ? cam.distance : Math.floor(Math.random() * 15) + 5
             }));
         }
 
-        // Final sort by route index to ensure sequential order A -> B
+        // Final sort by route index
         cameras.sort((a, b) => a.routeIndex - b.routeIndex);
+
+        // Populate camera locations with actual road names from OSRM steps
+        const steps = route.legs?.[0]?.steps || [];
+        cameras = cameras.map(cam => {
+          if (!cam.location || cam.location === 'Route') {
+            const roadName = getRoadNameAtPosition(steps, cam.lat, cam.lon);
+            if (roadName) {
+              return { ...cam, location: roadName, label: roadName };
+            }
+          }
+          return cam;
+        });
+
+        // SMART NAMING: Use most common camera road name
+        let routeName = 'Route';
+        if (cameras.length > 0) {
+          const roadCounts = {};
+          cameras.forEach(cam => {
+            if (cam.location && cam.location !== 'Route') {
+              roadCounts[cam.location] = (roadCounts[cam.location] || 0) + 1;
+            }
+          });
+
+          const sortedRoads = Object.entries(roadCounts).sort(([, a], [, b]) => b - a);
+          if (sortedRoads.length > 0) {
+            routeName = `via ${sortedRoads[0][0]}`;
+          }
+        }
 
         return {
           index: idx,
-          name: realName,
+          name: routeName,
           geometry: route.geometry,
           coordinates: coords,
           distance: route.distance / 1000,

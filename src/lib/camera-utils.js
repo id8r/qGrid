@@ -88,16 +88,15 @@ export function getCamerasNearRoute(cameras, routePolyline, bufferMeters = 100) 
 
 /* - - - - - - - - - - - - - - - - */
 
-// ✅ FIXED: Generate cameras with realistic names and reduced count
+// ✅ FAST: Generate cameras with route-based names (no geocoding delay)
 export function generateCamerasAlongRoute(routePolyline, cameraTemplates, numCameras = 5, routeName = 'Route') {
   if (!routePolyline || routePolyline.length < 2) return [];
 
   const generated = [];
-  // Use a larger step to spread them out more suitable for the reduced count
   const step = Math.floor(routePolyline.length / (numCameras + 1));
   const shuffled = [...cameraTemplates].sort(() => Math.random() - 0.5);
 
-  // Clean route name for labels (remove "via ")
+  // Clean route name for labels
   const cleanName = routeName.replace('via ', '');
 
   for (let i = 1; i <= numCameras && i * step < routePolyline.length; i++) {
@@ -106,14 +105,14 @@ export function generateCamerasAlongRoute(routePolyline, cameraTemplates, numCam
     const template = shuffled[(i - 1) % shuffled.length];
 
     generated.push({
-      id: template.id,
-      label: `Cam ${i} - ${cleanName}`, // Realistic label: "Cam 1 - Outer Ring Road"
-      location: `${cleanName} (Mile ${i})`,
+      id: `${template.id}_gen_${i}`,
+      label: `${cleanName} - Cam ${i}`,
+      location: cleanName,
       lat,
       lon,
       stream_url: template.stream_url,
-      distance: 0,
-      routeIndex: pointIndex // Ensure it fits into the sequential sort
+      distance: 0, // Exactly on route
+      routeIndex: pointIndex
     });
   }
 

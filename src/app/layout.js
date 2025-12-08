@@ -3,8 +3,11 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'RouteEye - Traffic Camera Monitoring',
-  description: 'Monitor all traffic cameras along any route',
+  title: 'qGrid - Route-Based Camera Intelligence',
+  description: 'Smart traffic camera monitoring system with route-based surveillance intelligence',
+  icons: {
+    icon: '/favicon.ico',
+  },
 };
 
 export default function RootLayout({ children }) {
